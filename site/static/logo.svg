@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 350 70" role="img" aria-labelledby="logo-title">
+  <title id="logo-title">A-LEX</title>
+  <defs>
+    <g id="logo-faces">
+      <path d="
+        M20 0h10v10H20z M10 10h10v10H10z M30 10h10v10H30z
+        M0 20h50v10H0z M0 30h10v10H0z M40 30h10v10H40z
+        M0 40h10v10H0z M40 40h10v10H40z
+
+        M70 20h50v10H70z
+
+        M140 0h10v10h-10z M140 10h10v10h-10z
+        M140 20h10v10h-10z M140 30h10v10h-10z
+        M140 40h50v10h-50z
+
+        M210 0h50v10h-50z M210 10h10v10h-10z
+        M210 20h40v10h-40z M210 30h10v10h-10z
+        M210 40h50v10h-50z
+
+        M280 0h10v10h-10z M320 0h10v10h-10z
+        M290 10h10v10h-10z M310 10h10v10h-10z
+        M300 20h10v10h-10z
+        M290 30h10v10h-10z M310 30h10v10h-10z
+        M280 40h10v10h-10z M320 40h10v10h-10z
+      "/>
+    </g>
+  </defs>
+  <use href="#logo-faces" transform="translate(20 20)" fill="#2f278b"/>
+  <use href="#logo-faces" transform="translate(10 10)" fill="#2f278b"/>
+  <use href="#logo-faces" fill="#8b82ff"/>
+</svg>

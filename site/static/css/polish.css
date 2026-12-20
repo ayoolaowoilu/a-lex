@@ -1,0 +1,37 @@
+button,.button{position:relative;top:0;box-shadow:0 4px 0 #4034c4,0 8px 16px #211d5224;transition:top .15s,transform .15s,box-shadow .15s,background .18s}
+button:not(:disabled):hover,.button:hover{top:-1px;box-shadow:0 5px 0 #4034c4,0 10px 19px #211d5226}
+button:not(:disabled):active,.button:active{top:3px;transform:translateY(1px);box-shadow:0 1px 0 #4034c4,0 3px 8px #211d5220}
+button.secondary,.button.secondary{box-shadow:0 4px 0 #d9d7f0,0 8px 16px #211d5210}
+button.secondary:not(:disabled):hover,.button.secondary:hover{box-shadow:0 5px 0 #d9d7f0,0 10px 18px #211d5214}
+button.secondary:not(:disabled):active,.button.secondary:active{box-shadow:0 1px 0 #d9d7f0,0 3px 8px #211d520e}
+button.danger{box-shadow:0 4px 0 #f1cdd1,0 8px 16px #211d5210}
+button.ghost{box-shadow:0 2px 0 #e7e6ef}
+button:focus-visible,.button:focus-visible{outline:3px solid #5b4dff55;outline-offset:3px}
+.offline-state{display:flex;align-items:center;gap:12px;margin:20px 0;padding:14px 16px;border-radius:12px;background:#f7f6ff}
+.offline-state .status{font-size:10px;letter-spacing:.06em}
+#github-offline-form,#offline-zip-form,#offline-fallback-form{padding:22px 0;border-top:1px solid #f0eff5}
+#github-offline-form h3,#offline-zip-form h3,#offline-fallback-form h3{margin:0 0 8px;font-size:16px}
+.inline-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.build-card{margin-top:22px;padding:22px;border-radius:16px;background:#f8f7ff}
+.build-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.build-heading strong{font-size:14px;letter-spacing:.04em}
+.build-chip{padding:6px 10px;border-radius:99px;background:#eceaff;color:#5143eb;font-size:11px;font-weight:750}
+.build-chip.failed{background:#fff0f1;color:#bf3547}
+.build-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:15px}
+.build-step{display:flex;align-items:center;gap:8px;color:#9291a2;font-size:11px;font-weight:650}
+.build-step-mark{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:50%;background:#e8e7ef;color:#858496;font-size:11px}
+.build-step.current{color:#493be5}
+.build-step.current .build-step-mark{background:#5b4dff;color:#fff;box-shadow:0 3px 8px #5b4dff45}
+.build-step.done{color:#168653}
+.build-step.done .build-step-mark{background:#e3f6ed;color:#168653}
+.build-track{height:6px;overflow:hidden;border-radius:9px;background:#e8e7f2}
+.build-track-fill{height:100%;width:0;border-radius:9px;background:#5b4dff;transition:width .4s ease}
+.build-console-head{display:flex;align-items:center;justify-content:space-between;margin:20px 0 8px;color:#66657a;font-size:11px;font-weight:700}
+.build-console-dots{display:flex;gap:5px}
+.build-console-dots i{width:7px;height:7px;border-radius:50%;background:#d4d2e0}
+.build-console-dots i:first-child{background:#ff7988}.build-console-dots i:nth-child(2){background:#ffc65b}.build-console-dots i:nth-child(3){background:#63c894}
+.build-card .log-output{height:220px;margin:0}
+.build-result{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.build-result .qr{width:86px;height:86px}
+@media(max-width:600px){.inline-fields{grid-template-columns:1fr;gap:0}.build-card{padding:16px}.build-steps{grid-template-columns:1fr 1fr;row-gap:14px}.build-heading{align-items:flex-start;flex-direction:column}}
+@media(prefers-reduced-motion:reduce){button,.button,.build-track-fill{transition:none!important}}

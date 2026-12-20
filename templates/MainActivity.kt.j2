@@ -10,6 +10,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -31,7 +33,20 @@ class MainActivity : Activity() {
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        webView.webViewClient = WebViewClient()
+        webView.settings.allowFileAccess = true
+        webView.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (request.isForMainFrame &&
+                    (request.url.scheme == "http" || request.url.scheme == "https")
+                ) {
+                    runOnUiThread { showOffline() }
+                }
+            }
+        }
         webView.addJavascriptInterface(ReloadBridge(), "Android")
         setContentView(webView)
         loadWebsite()
@@ -56,11 +71,7 @@ class MainActivity : Activity() {
 
     private fun showOffline() {
         offlineScreen = true
-        webView.loadDataWithBaseURL(
-            "file:///android_asset/",
-            "<html><meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;text-align:center;padding:20vh 8vw;color:#333'><h2>You're offline</h2><p>Connect to the internet and try again.</p><button onclick='Android.reloadWebsite()'>Try again</button></body></html>",
-            "text/html", "UTF-8", null
-        )
+        webView.loadUrl("file:///android_asset/offline-site/index.html")
     }
 
     private fun isOnline(): Boolean {

@@ -17,6 +17,7 @@ use image::{GrayImage, ImageBuffer, ImageFormat, Luma, Rgba, imageops::FilterTyp
 use minijinja::Environment;
 use qrcode::{QrCode, types::Color};
 use reqwest::Client;
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,6 +27,7 @@ use std::{
     convert::Infallible,
     env,
     io::IsTerminal,
+    io::{Cursor, Read},
     net::SocketAddr,
     path::{Path as FsPath, PathBuf},
     process::Stdio,
@@ -39,6 +41,9 @@ use tokio::{
 };
 use tokio_stream::wrappers::BroadcastStream;
 use uuid::Uuid;
+use zip::ZipArchive;
+
+const MAX_OFFLINE_UNPACKED_BYTES: u64 = 100 * 1024 * 1024;
 
 #[derive(RustEmbed)]
 #[folder = "site/"]
@@ -192,6 +197,8 @@ impl IntoResponse for ApiError {
             || detail == "invalid email or password"
         {
             (StatusCode::UNAUTHORIZED, detail)
+        } else if detail == "email already registered; log in instead" {
+            (StatusCode::CONFLICT, detail)
         } else if detail.ends_with("not found") {
             (StatusCode::NOT_FOUND, detail)
         } else {
@@ -222,6 +229,9 @@ struct AppUpdate {
     package: Option<String>,
     url: Option<String>,
     config_json: Option<Value>,
+    github_token: Option<String>,
+    #[serde(default)]
+    clear_github_token: bool,
 }
 
 #[derive(Serialize)]
@@ -235,6 +245,7 @@ struct AppRecord {
     verify_file: Option<String>,
     icon_path: Option<String>,
     config_json: Option<Value>,
+    github_token_set: bool,
     created_at: String,
     last_build_status: Option<String>,
     apk_path: Option<String>,
@@ -323,11 +334,21 @@ async fn make_state() -> anyhow::Result<(AppState, broadcast::Receiver<String>)>
 async fn migrate(db: &MySqlPool) -> anyhow::Result<()> {
     for sql in [
         "CREATE TABLE IF NOT EXISTS users (id CHAR(36) PRIMARY KEY, email VARCHAR(255) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
-        "CREATE TABLE IF NOT EXISTS apps (id CHAR(36) PRIMARY KEY, user_id CHAR(36) NOT NULL, name VARCHAR(100) NOT NULL, package VARCHAR(255) NOT NULL, url VARCHAR(500) NOT NULL, verified TINYINT(1) DEFAULT 0, verify_token VARCHAR(255), verify_file VARCHAR(255), icon_path VARCHAR(500), config_json JSON, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users(id))",
+        "CREATE TABLE IF NOT EXISTS apps (id CHAR(36) PRIMARY KEY, user_id CHAR(36) NOT NULL, name VARCHAR(100) NOT NULL, package VARCHAR(255) NOT NULL, url VARCHAR(500) NOT NULL, verified TINYINT(1) DEFAULT 0, verify_token VARCHAR(255), verify_file VARCHAR(255), icon_path VARCHAR(500), config_json JSON, github_token_enc TEXT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users(id))",
         "CREATE TABLE IF NOT EXISTS builds (id CHAR(36) PRIMARY KEY, app_id CHAR(36) NOT NULL, apk_path VARCHAR(500), aab_path VARCHAR(500), qr_path VARCHAR(500), status ENUM('pending','building','success','failed') DEFAULT 'pending', error TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (app_id) REFERENCES apps(id))",
         "CREATE TABLE IF NOT EXISTS sessions (token CHAR(36) PRIMARY KEY, user_id CHAR(36) NOT NULL, expires_at TIMESTAMP NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)",
     ] {
         sqlx::query(sql).execute(db).await?;
+    }
+    let has_token_column: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='apps' AND column_name='github_token_enc'",
+    )
+    .fetch_one(db)
+    .await?;
+    if has_token_column == 0 {
+        sqlx::query("ALTER TABLE apps ADD COLUMN github_token_enc TEXT NULL")
+            .execute(db)
+            .await?;
     }
     Ok(())
 }
@@ -344,6 +365,11 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
             get(get_app).patch(update_app).delete(delete_app),
         )
         .route("/api/apps/{id}/icon", get(get_icon).post(upload_icon))
+        .route(
+            "/api/apps/{id}/media/{name}",
+            get(get_customization_media).post(upload_customization_media),
+        )
+        .route("/api/apps/{id}/offline-site", post(upload_offline_site))
         .route("/api/apps/{id}/firebase", post(upload_firebase))
         .route("/api/apps/{id}/verify", post(verify_app))
         .route("/api/apps/{id}/build", post(start_build))
@@ -352,7 +378,7 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
         .route("/api/builds/{id}/qr", get(download_qr))
         .route("/static/{*path}", get(static_asset))
         .fallback(get(page))
-        .layer(DefaultBodyLimit::max(12 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(52 * 1024 * 1024))
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state);
     let address: SocketAddr = env::var("ALEX_LISTEN")
@@ -420,15 +446,45 @@ async fn register(
     Json(body): Json<Credentials>,
 ) -> ApiResult<Response> {
     validate_credentials(&body)?;
+    let email = body.email.trim().to_lowercase();
+    let already_registered: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE email=?)")
+            .bind(&email)
+            .fetch_one(&state.db)
+            .await?;
+    if already_registered {
+        return Err(anyhow!("email already registered; log in instead").into());
+    }
     let hash = bcrypt::hash(body.password, bcrypt::DEFAULT_COST)?;
     let id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO users (id,email,password_hash) VALUES (?,?,?)")
+    let result = sqlx::query("INSERT INTO users (id,email,password_hash) VALUES (?,?,?)")
         .bind(&id)
-        .bind(body.email.to_lowercase())
+        .bind(&email)
         .bind(hash)
         .execute(&state.db)
-        .await?;
+        .await;
+    if let Err(error) = result {
+        if is_duplicate_email(&error) {
+            return Err(anyhow!("email already registered; log in instead").into());
+        }
+        return Err(error.into());
+    }
     create_session_response(&state.db, &id).await
+}
+
+fn is_duplicate_email(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .is_some_and(|database_error| {
+            is_duplicate_email_details(
+                database_error.code().as_deref(),
+                database_error.message(),
+            )
+        })
+}
+
+fn is_duplicate_email_details(code: Option<&str>, message: &str) -> bool {
+    code == Some("1062") && message.to_ascii_lowercase().contains("email")
 }
 
 async fn login(
@@ -436,7 +492,7 @@ async fn login(
     Json(body): Json<Credentials>,
 ) -> ApiResult<Response> {
     let row = sqlx::query("SELECT id,password_hash FROM users WHERE email=?")
-        .bind(body.email.to_lowercase())
+        .bind(body.email.trim().to_lowercase())
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| anyhow!("invalid email or password"))?;
@@ -583,7 +639,7 @@ async fn create_app(db: &MySqlPool, user_id: &str, body: NewApp) -> anyhow::Resu
     let file = format!("alex-verify-{token}.txt");
     sqlx::query("INSERT INTO apps (id,user_id,name,package,url,verify_token,verify_file,config_json) VALUES (?,?,?,?,?,?,?,?)")
         .bind(&id).bind(user_id).bind(body.name.trim()).bind(body.package).bind(parsed.to_string()).bind(token)
-        .bind(file).bind(json!({"splash":{"type":"static","duration":1800},"onboarding":[],"notifications":false}))
+        .bind(file).bind(json!({"splash":{"type":"static","duration":1800},"onboarding":[],"notifications":false,"offline":{"source":"fallback","title":"You're offline","message":"Reconnect to the internet and try again."}}))
         .execute(db).await?;
     Ok(id)
 }
@@ -608,6 +664,18 @@ async fn update_app(
     Json(body): Json<AppUpdate>,
 ) -> ApiResult<Json<Value>> {
     own_app(&state.db, &headers, &id).await?;
+    if let Some(config) = body.config_json.as_ref() {
+        validate_offline_config(config)?;
+    }
+    let encrypted_github_token = if let Some(token) = body.github_token.as_deref() {
+        let token = token.trim();
+        if token.is_empty() || token.len() > 512 || token.chars().any(char::is_control) {
+            return Err(anyhow!("GitHub token must be 1–512 characters").into());
+        }
+        Some(encrypt_github_token(token)?)
+    } else {
+        None
+    };
     if let Some(name) = body.name {
         if name.trim().is_empty() || name.len() > 100 || name.chars().any(char::is_control) {
             return Err(anyhow!(
@@ -645,6 +713,18 @@ async fn update_app(
     if let Some(config) = body.config_json {
         sqlx::query("UPDATE apps SET config_json=? WHERE id=?")
             .bind(config)
+            .bind(&id)
+            .execute(&state.db)
+            .await?;
+    }
+    if body.clear_github_token {
+        sqlx::query("UPDATE apps SET github_token_enc=NULL WHERE id=?")
+            .bind(&id)
+            .execute(&state.db)
+            .await?;
+    } else if let Some(encrypted) = encrypted_github_token {
+        sqlx::query("UPDATE apps SET github_token_enc=? WHERE id=?")
+            .bind(encrypted)
             .bind(&id)
             .execute(&state.db)
             .await?;
@@ -693,7 +773,7 @@ fn valid_package(package: &str) -> bool {
 }
 
 async fn load_app(db: &MySqlPool, id: &str) -> anyhow::Result<Option<AppRecord>> {
-    let row = sqlx::query("SELECT a.id,a.name,a.package,a.url,a.verified,a.verify_token,a.verify_file,a.icon_path,a.config_json,CAST(a.created_at AS CHAR) AS created_at,b.status AS last_build_status,b.apk_path,b.qr_path,b.id AS last_build_id FROM apps a LEFT JOIN builds b ON b.app_id=a.id AND b.id=(SELECT b2.id FROM builds b2 WHERE b2.app_id=a.id ORDER BY b2.created_at DESC,b2.id DESC LIMIT 1) WHERE a.id=?")
+    let row = sqlx::query("SELECT a.id,a.name,a.package,a.url,a.verified,a.verify_token,a.verify_file,a.icon_path,a.config_json,a.github_token_enc,CAST(a.created_at AS CHAR) AS created_at,b.status AS last_build_status,b.apk_path,b.qr_path,b.id AS last_build_id FROM apps a LEFT JOIN builds b ON b.app_id=a.id AND b.id=(SELECT b2.id FROM builds b2 WHERE b2.app_id=a.id ORDER BY b2.created_at DESC,b2.id DESC LIMIT 1) WHERE a.id=?")
         .bind(id).fetch_optional(db).await?;
     row.map(|r| {
         Ok(AppRecord {
@@ -706,6 +786,9 @@ async fn load_app(db: &MySqlPool, id: &str) -> anyhow::Result<Option<AppRecord>>
             verify_file: r.try_get("verify_file")?,
             icon_path: r.try_get("icon_path")?,
             config_json: r.try_get("config_json")?,
+            github_token_set: r
+                .try_get::<Option<String>, _>("github_token_enc")?
+                .is_some(),
             created_at: r.try_get("created_at")?,
             last_build_status: r.try_get("last_build_status")?,
             apk_path: r.try_get("apk_path")?,
@@ -811,6 +894,66 @@ async fn get_icon(
     Ok(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
 }
 
+fn customization_media_name(name: &str) -> anyhow::Result<String> {
+    match name {
+        "splash" => Ok("splash.png".to_owned()),
+        _ => {
+            let index = name
+                .strip_prefix("slide-")
+                .and_then(|value| value.parse::<usize>().ok())
+                .filter(|index| *index < 5)
+                .ok_or_else(|| anyhow!("unknown customization image"))?;
+            Ok(format!("slide-{index}.png"))
+        }
+    }
+}
+
+async fn upload_customization_media(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, name)): Path<(String, String)>,
+    mut multipart: Multipart,
+) -> ApiResult<Json<Value>> {
+    own_app(&state.db, &headers, &id).await?;
+    let filename = customization_media_name(&name)?;
+    let mut image_data = None;
+    while let Some(field) = multipart.next_field().await? {
+        if field.name() == Some("image") {
+            let bytes = field.bytes().await?;
+            if bytes.is_empty() || bytes.len() > 10 * 1024 * 1024 {
+                return Err(anyhow!("image must be between 1 byte and 10 MB").into());
+            }
+            image_data = Some(bytes);
+            break;
+        }
+    }
+    let image_data =
+        image_data.ok_or_else(|| anyhow!("multipart form must include an image file"))?;
+    let image =
+        image::load_from_memory(&image_data).context("uploaded file is not a supported image")?;
+    let directory = PathBuf::from("uploads").join(&id).join("customization");
+    tokio::fs::create_dir_all(&directory).await?;
+    image
+        .resize(1600, 1600, FilterType::Lanczos3)
+        .save_with_format(directory.join(&filename), ImageFormat::Png)?;
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn get_customization_media(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, name)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    own_app(&state.db, &headers, &id).await?;
+    let filename = customization_media_name(&name)?;
+    let path = PathBuf::from("uploads")
+        .join(id)
+        .join("customization")
+        .join(filename);
+    let bytes = tokio::fs::read(path).await?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
+}
+
 async fn upload_firebase(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -860,6 +1003,464 @@ async fn upload_firebase(
         }
     }
     Err(anyhow!("multipart form must include a Firebase configuration file").into())
+}
+
+async fn upload_offline_site(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    mut multipart: Multipart,
+) -> ApiResult<Json<Value>> {
+    own_app(&state.db, &headers, &id).await?;
+    while let Some(field) = multipart.next_field().await? {
+        if field.name() != Some("site") {
+            continue;
+        }
+        let bytes = field.bytes().await?;
+        if bytes.is_empty() || bytes.len() > 50 * 1024 * 1024 {
+            return Err(anyhow!("offline site ZIP must be between 1 byte and 50 MB").into());
+        }
+        validate_offline_archive(&bytes)?;
+        let directory = PathBuf::from("uploads").join(&id);
+        tokio::fs::create_dir_all(&directory).await?;
+        tokio::fs::write(directory.join("offline-site.zip"), &bytes).await?;
+        let mut config: Value = sqlx::query_scalar("SELECT config_json FROM apps WHERE id=?")
+            .bind(&id)
+            .fetch_one(&state.db)
+            .await?;
+        if !config.is_object() {
+            config = json!({});
+        }
+        if !config["offline"].is_object() {
+            config["offline"] = json!({});
+        }
+        config["offline"]["source"] = json!("upload");
+        sqlx::query("UPDATE apps SET config_json=? WHERE id=?")
+            .bind(config)
+            .bind(id)
+            .execute(&state.db)
+            .await?;
+        return Ok(Json(json!({"ok":true})));
+    }
+    Err(anyhow!("multipart form must include a site ZIP file").into())
+}
+
+fn validate_offline_archive(bytes: &[u8]) -> anyhow::Result<()> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).context("offline site must be a ZIP file")?;
+    if archive.len() > 2000 {
+        anyhow::bail!("offline site ZIP contains too many files (maximum 2,000)");
+    }
+    let mut total_size = 0u64;
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index)?;
+        if entry.enclosed_name().is_none() {
+            anyhow::bail!("offline site ZIP contains an unsafe file path");
+        }
+        if entry
+            .unix_mode()
+            .map(|mode| mode & 0o170000 == 0o120000)
+            .unwrap_or(false)
+        {
+            anyhow::bail!("offline site ZIP must not contain symbolic links");
+        }
+        total_size = total_size.saturating_add(entry.size());
+        if total_size > 100 * 1024 * 1024 {
+            anyhow::bail!("offline site ZIP expands beyond the 100 MB limit");
+        }
+    }
+    Ok(())
+}
+
+fn github_repository_parts(repository: &str) -> anyhow::Result<(String, String)> {
+    let url = reqwest::Url::parse(repository).context("enter a valid GitHub repository URL")?;
+    let segments: Vec<_> = url
+        .path_segments()
+        .ok_or_else(|| anyhow!("enter a GitHub repository URL"))?
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    if url.scheme() != "https"
+        || url.host_str() != Some("github.com")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || segments.len() != 2
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        anyhow::bail!("repository must be https://github.com/owner/repository");
+    }
+    let repo = segments[1].strip_suffix(".git").unwrap_or(segments[1]);
+    if segments[0].chars().any(|ch| matches!(ch, '%' | '\\'))
+        || repo.chars().any(|ch| matches!(ch, '%' | '\\'))
+    {
+        anyhow::bail!("GitHub owner and repository must use plain URL path segments");
+    }
+    Ok((segments[0].to_owned(), repo.to_owned()))
+}
+
+fn validate_offline_config(config: &Value) -> anyhow::Result<()> {
+    let offline = config.get("offline").unwrap_or(&Value::Null);
+    let source = offline
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or("fallback");
+    if !matches!(source, "fallback" | "github" | "upload") {
+        anyhow::bail!("offline source must be fallback, github, or upload");
+    }
+    if source == "github" {
+        let repository = offline
+            .get("repository")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("enter a GitHub repository URL"))?;
+        github_repository_parts(repository)?;
+        let branch = offline
+            .get("branch")
+            .and_then(Value::as_str)
+            .unwrap_or("main");
+        if branch.trim().is_empty() || branch.len() > 200 || branch.chars().any(char::is_control) {
+            anyhow::bail!("GitHub branch must be 1–200 characters");
+        }
+    }
+    if let Some(directory) = offline.get("directory").and_then(Value::as_str) {
+        if !directory.trim().is_empty() {
+            safe_relative_path(directory)?;
+        }
+    }
+    for (field, limit) in [("title", 100), ("message", 500)] {
+        if offline
+            .get(field)
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.len() > limit || text.chars().any(char::is_control))
+        {
+            anyhow::bail!("offline {field} must be at most {limit} characters");
+        }
+    }
+    Ok(())
+}
+
+fn safe_relative_path(value: &str) -> anyhow::Result<PathBuf> {
+    let mut path = PathBuf::new();
+    for component in FsPath::new(value).components() {
+        match component {
+            std::path::Component::Normal(part) => path.push(part),
+            std::path::Component::CurDir => {}
+            _ => anyhow::bail!("offline site directory must be a relative path"),
+        }
+    }
+    if value.chars().any(char::is_control) {
+        anyhow::bail!("offline site directory contains an invalid character");
+    }
+    Ok(path)
+}
+
+fn github_encryption_key() -> anyhow::Result<[u8; 32]> {
+    let encoded = env::var("ALEX_GITHUB_ENCRYPTION_KEY").context(
+        "set ALEX_GITHUB_ENCRYPTION_KEY to a persistent 64-character hex key before saving a GitHub token",
+    )?;
+    if encoded.len() != 64 {
+        anyhow::bail!("ALEX_GITHUB_ENCRYPTION_KEY must be exactly 64 hexadecimal characters");
+    }
+    let mut key = [0u8; 32];
+    for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
+        let hex = std::str::from_utf8(pair)?;
+        key[index] = u8::from_str_radix(hex, 16)
+            .context("ALEX_GITHUB_ENCRYPTION_KEY must contain only hexadecimal characters")?;
+    }
+    Ok(key)
+}
+
+fn encrypt_github_token(token: &str) -> anyhow::Result<String> {
+    let key = github_encryption_key()?;
+    let nonce_bytes: [u8; 12] = Uuid::new_v4().as_bytes()[..12]
+        .try_into()
+        .expect("UUID nonce has twelve bytes");
+    encrypt_token_with_key(&key, nonce_bytes, token)
+}
+
+fn encrypt_token_with_key(
+    key_bytes: &[u8; 32],
+    nonce_bytes: [u8; 12],
+    token: &str,
+) -> anyhow::Result<String> {
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes)
+        .map_err(|_| anyhow!("could not initialize GitHub token encryption"))?;
+    let key = LessSafeKey::new(unbound);
+    let mut encrypted = token.as_bytes().to_vec();
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(nonce_bytes),
+        Aad::empty(),
+        &mut encrypted,
+    )
+    .map_err(|_| anyhow!("could not encrypt GitHub token"))?;
+    Ok(format!(
+        "{}:{}",
+        hex_encode(&nonce_bytes),
+        hex_encode(&encrypted)
+    ))
+}
+
+fn decrypt_github_token(ciphertext: &str) -> anyhow::Result<String> {
+    decrypt_token_with_key(&github_encryption_key()?, ciphertext)
+}
+
+fn decrypt_token_with_key(key_bytes: &[u8; 32], ciphertext: &str) -> anyhow::Result<String> {
+    let (nonce_hex, encrypted_hex) = ciphertext
+        .split_once(':')
+        .ok_or_else(|| anyhow!("stored GitHub token has an invalid format"))?;
+    let nonce: [u8; 12] = hex_decode(nonce_hex)?
+        .try_into()
+        .map_err(|_| anyhow!("stored GitHub token has an invalid nonce"))?;
+    let mut encrypted = hex_decode(encrypted_hex)?;
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes)
+        .map_err(|_| anyhow!("could not initialize GitHub token encryption"))?;
+    let key = LessSafeKey::new(unbound);
+    let token = key
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::empty(),
+            &mut encrypted,
+        )
+        .map_err(|_| anyhow!("could not decrypt GitHub token; check ALEX_GITHUB_ENCRYPTION_KEY"))?;
+    Ok(std::str::from_utf8(token)?.to_owned())
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        encoded.push(DIGITS[(byte >> 4) as usize] as char);
+        encoded.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
+    encoded
+}
+
+fn hex_decode(encoded: &str) -> anyhow::Result<Vec<u8>> {
+    if encoded.len() % 2 != 0 {
+        anyhow::bail!("encrypted token contains invalid hexadecimal data");
+    }
+    encoded
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let pair = std::str::from_utf8(pair)?;
+            u8::from_str_radix(pair, 16)
+                .context("encrypted token contains invalid hexadecimal data")
+        })
+        .collect()
+}
+
+async fn fetch_github_archive(
+    repository: &str,
+    branch: &str,
+    token: Option<&str>,
+) -> anyhow::Result<Vec<u8>> {
+    let (owner, repo) = github_repository_parts(repository)?;
+    let mut url = reqwest::Url::parse("https://api.github.com/")?;
+    url.path_segments_mut()
+        .map_err(|_| anyhow!("could not construct GitHub archive URL"))?
+        .extend(["repos", &owner, &repo, "zipball", branch]);
+    let client = Client::builder()
+        .timeout(Duration::from_secs(45))
+        .user_agent("A-LEX static-site-builder")
+        .build()?;
+    let mut request = client
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let mut response = request
+        .send()
+        .await
+        .context("could not connect to GitHub")?
+        .error_for_status()
+        .context(
+            "GitHub could not access the repository or branch; check its URL and token access",
+        )?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > 50 * 1024 * 1024)
+    {
+        anyhow::bail!("GitHub site archive exceeds the 50 MB download limit");
+    }
+    let mut archive = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if archive.len() + chunk.len() > 50 * 1024 * 1024 {
+            anyhow::bail!("GitHub site archive exceeds the 50 MB download limit");
+        }
+        archive.extend_from_slice(&chunk);
+    }
+    Ok(archive)
+}
+
+fn extract_offline_archive(
+    bytes: &[u8],
+    destination: &FsPath,
+    directory: &str,
+    strip_github_root: bool,
+) -> anyhow::Result<()> {
+    let selected_directory = safe_relative_path(directory)?;
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).context("offline site is not a valid ZIP archive")?;
+    if archive.len() > 2000 {
+        anyhow::bail!("offline site ZIP contains too many files (maximum 2,000)");
+    }
+    std::fs::create_dir_all(destination)?;
+    let mut total_size = 0u64;
+    let mut files_written = 0usize;
+    let mut has_index = false;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let mut entry_path = entry
+            .enclosed_name()
+            .ok_or_else(|| anyhow!("offline site ZIP contains an unsafe file path"))?
+            .to_owned();
+        if entry.is_dir() {
+            continue;
+        }
+        if entry
+            .unix_mode()
+            .map(|mode| mode & 0o170000 == 0o120000)
+            .unwrap_or(false)
+        {
+            anyhow::bail!("offline site ZIP must not contain symbolic links");
+        }
+        if strip_github_root {
+            let mut components = entry_path.components();
+            if !matches!(components.next(), Some(std::path::Component::Normal(_))) {
+                continue;
+            }
+            entry_path = components.collect();
+        }
+        let relative = match entry_path.strip_prefix(&selected_directory) {
+            Ok(path) => path,
+            Err(_) => continue,
+        };
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        let remaining_size = MAX_OFFLINE_UNPACKED_BYTES - total_size;
+        if entry.size() > remaining_size {
+            anyhow::bail!("offline site ZIP expands beyond the 100 MB limit");
+        }
+        let mut contents = Vec::new();
+        (&mut entry)
+            .take(remaining_size + 1)
+            .read_to_end(&mut contents)?;
+        if contents.len() as u64 > remaining_size {
+            anyhow::bail!("offline site ZIP expands beyond the 100 MB limit");
+        }
+        if contents.len() as u64 != entry.size() {
+            anyhow::bail!("offline site ZIP contains a file with an invalid size");
+        }
+        total_size += contents.len() as u64;
+        let output = destination.join(relative);
+        if let Some(parent) = output.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&output, contents)?;
+        has_index |= relative == FsPath::new("index.html");
+        files_written += 1;
+    }
+    if files_written == 0 || !has_index {
+        anyhow::bail!("offline site directory must contain an index.html file");
+    }
+    Ok(())
+}
+
+async fn prepare_offline_site(
+    state: &AppState,
+    app_id: &str,
+    build_id: &str,
+    config: &Value,
+    encrypted_github_token: Option<&str>,
+    project: &FsPath,
+) -> anyhow::Result<()> {
+    let offline = config.get("offline").unwrap_or(&Value::Null);
+    let source = offline
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or("fallback");
+    let directory = offline
+        .get("directory")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let destination = project.join("app/src/main/assets/offline-site");
+    if tokio::fs::try_exists(&destination).await? {
+        tokio::fs::remove_dir_all(&destination).await?;
+    }
+    match source {
+        "github" => {
+            let repository = offline
+                .get("repository")
+                .and_then(Value::as_str)
+                .ok_or_else(|| anyhow!("GitHub repository URL is missing"))?;
+            let branch = offline
+                .get("branch")
+                .and_then(Value::as_str)
+                .filter(|branch| !branch.trim().is_empty())
+                .unwrap_or("main");
+            emit(state, build_id, "Fetching offline site from GitHub...");
+            let token = encrypted_github_token
+                .map(decrypt_github_token)
+                .transpose()?;
+            let archive = fetch_github_archive(repository, branch, token.as_deref()).await?;
+            let destination = destination.clone();
+            let directory = directory.to_owned();
+            tokio::task::spawn_blocking(move || {
+                extract_offline_archive(&archive, &destination, &directory, true)
+            })
+            .await
+            .context("offline site extraction task failed")??;
+        }
+        "upload" => {
+            emit(state, build_id, "Preparing uploaded offline site...");
+            let archive_path = PathBuf::from("uploads")
+                .join(app_id)
+                .join("offline-site.zip");
+            let archive = tokio::fs::read(&archive_path)
+                .await
+                .context("upload a static-site ZIP in the Offline tab before building")?;
+            let destination = destination.clone();
+            let directory = directory.to_owned();
+            tokio::task::spawn_blocking(move || {
+                extract_offline_archive(&archive, &destination, &directory, false)
+            })
+            .await
+            .context("offline site extraction task failed")??;
+        }
+        "fallback" => {
+            tokio::fs::create_dir_all(&destination).await?;
+            let title = offline
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("You're offline");
+            let message = offline
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("Reconnect to the internet and try again.");
+            let html = format!(
+                "<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#5b4dff\"><title>{}</title><style>*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7fb;color:#202034;font:16px system-ui,sans-serif}}main{{width:min(440px,calc(100% - 40px));padding:36px;border-radius:20px;background:#fff;box-shadow:0 18px 55px #28234a18;text-align:center}}.mark{{margin:auto auto 22px;width:52px;height:52px;border-radius:16px;background:#5b4dff;color:#fff;display:grid;place-items:center;font-size:26px;font-weight:800}}h1{{font-size:24px;letter-spacing:-.04em}}p{{color:#77778b;line-height:1.6}}button{{margin-top:12px;padding:12px 20px;border:0;border-radius:11px;background:#5b4dff;color:#fff;font-weight:700}}</style><main><div class=\"mark\">A</div><h1>{}</h1><p>{}</p><button onclick=\"Android.reloadWebsite()\">Try again</button></main></html>",
+                escape_html(title),
+                escape_html(title),
+                escape_html(message)
+            );
+            tokio::fs::write(destination.join("index.html"), html).await?;
+        }
+        other => anyhow::bail!("unsupported offline site source: {other}"),
+    }
+    Ok(())
+}
+
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 async fn save_icon(db: &MySqlPool, id: &str, source: &FsPath) -> anyhow::Result<()> {
@@ -948,25 +1549,33 @@ async fn execute_build(state: &AppState, app_id: &str, build_id: &str) -> anyhow
     if !check_verification(state, app_id).await? {
         anyhow::bail!("Ownership verification lost");
     }
-    let row = sqlx::query("SELECT name,package,url,config_json,icon_path FROM apps WHERE id=?")
-        .bind(app_id)
-        .fetch_one(&state.db)
-        .await?;
+    let row = sqlx::query(
+        "SELECT name,package,url,config_json,icon_path,github_token_enc FROM apps WHERE id=?",
+    )
+    .bind(app_id)
+    .fetch_one(&state.db)
+    .await?;
     let name: String = row.try_get("name")?;
     let package: String = row.try_get("package")?;
     let url: String = row.try_get("url")?;
     let config: Option<Value> = row.try_get("config_json")?;
     let icon_path: Option<String> = row.try_get("icon_path")?;
-    emit(state, build_id, "Generating Android project...");
+    let github_token_enc: Option<String> = row.try_get("github_token_enc")?;
     let project = PathBuf::from("projects").join(&package);
-    render_android_project(
+    let config = config.unwrap_or_else(|| json!({}));
+    emit(state, build_id, "Preparing offline site...");
+    prepare_offline_site(
+        state,
+        app_id,
+        build_id,
+        &config,
+        github_token_enc.as_deref(),
         &project,
-        &name,
-        &package,
-        &url,
-        config.unwrap_or_else(|| json!({})),
     )
     .await?;
+    emit(state, build_id, "Generating Android project...");
+    render_android_project(&project, &name, &package, &url, config.clone()).await?;
+    copy_customization_media(app_id, &config, &project).await?;
     generate_android_icons(icon_path.as_deref(), &project).await?;
     let firebase_path = PathBuf::from("uploads")
         .join(app_id)
@@ -1363,7 +1972,8 @@ async fn render_android_project(
                 .unwrap_or("");
             json!({
                 "title": serde_json::to_string(title).unwrap_or_else(|_| "\"Welcome\"".into()),
-                "description": serde_json::to_string(description).unwrap_or_else(|_| "\"\"".into())
+                "description": serde_json::to_string(description).unwrap_or_else(|_| "\"\"".into()),
+                "image": slide.get("image").and_then(Value::as_bool).unwrap_or(false)
             })
         })
         .collect();
@@ -1431,11 +2041,76 @@ async fn render_android_project(
     Ok(())
 }
 
+async fn copy_customization_media(
+    app_id: &str,
+    config: &Value,
+    project: &FsPath,
+) -> anyhow::Result<()> {
+    let source_dir = PathBuf::from("uploads")
+        .join(app_id)
+        .join("customization");
+    let asset_dir = project.join("app/src/main/assets");
+    tokio::fs::create_dir_all(&asset_dir).await?;
+    let splash = config.get("splash").unwrap_or(&Value::Null);
+    let splash_enabled = splash
+        .get("image")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || splash.get("type").and_then(Value::as_str) == Some("slideshow");
+    copy_customization_image(
+        &source_dir,
+        &asset_dir,
+        "splash.png",
+        splash_enabled,
+        "Upload a splash-screen image before building",
+    )
+    .await?;
+    for (index, slide) in config
+        .get("onboarding")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(5)
+        .enumerate()
+    {
+        let filename = format!("slide-{index}.png");
+        copy_customization_image(
+            &source_dir,
+            &asset_dir,
+            &filename,
+            slide.get("image").and_then(Value::as_bool).unwrap_or(false),
+            &format!("Upload an image for onboarding slide {}", index + 1),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn copy_customization_image(
+    source_dir: &FsPath,
+    asset_dir: &FsPath,
+    filename: &str,
+    enabled: bool,
+    missing_message: &str,
+) -> anyhow::Result<()> {
+    let source = source_dir.join(filename);
+    let destination = asset_dir.join(filename);
+    if enabled {
+        if !tokio::fs::try_exists(&source).await? {
+            anyhow::bail!("{missing_message}");
+        }
+        tokio::fs::copy(source, destination).await?;
+    } else if tokio::fs::try_exists(&destination).await? {
+        tokio::fs::remove_file(destination).await?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::AnimationDecoder;
-    use std::io::Cursor;
+    use std::io::{Cursor, Write};
 
     #[test]
     fn embedded_tutorial_gifs_are_animated_and_decodable() {
@@ -1457,6 +2132,18 @@ mod tests {
                 .expect("tutorial GIF frames should decode");
             assert_eq!(frames.len(), 4, "{name} should loop through four frames");
         }
+    }
+
+    #[test]
+    fn cli_logo_svg_is_embedded_with_matching_colors_and_depth() {
+        let asset = SiteAssets::get("static/logo.svg").expect("A-LEX logo should be embedded");
+        let svg = String::from_utf8_lossy(&asset.data);
+
+        assert!(svg.contains("<title id=\"logo-title\">A-LEX</title>"));
+        assert!(svg.contains("fill=\"#8b82ff\""));
+        assert!(svg.contains("fill=\"#2f278b\""));
+        assert!(svg.contains("transform=\"translate(10 10)\""));
+        assert!(svg.contains("transform=\"translate(20 20)\""));
     }
 
     #[test]
@@ -1497,6 +2184,72 @@ mod tests {
         assert_eq!(logo[0][14], 2);
         assert_eq!(logo[0][21], 2);
         assert_eq!(logo[0][28], 2);
+    }
+
+    #[test]
+    fn offline_github_source_accepts_only_repository_urls() {
+        assert_eq!(
+            github_repository_parts("https://github.com/acme/site.git").unwrap(),
+            ("acme".to_owned(), "site".to_owned())
+        );
+        assert!(github_repository_parts("http://github.com/acme/site").is_err());
+        assert!(github_repository_parts("https://github.com.evil/acme/site").is_err());
+        assert!(github_repository_parts("https://github.com/acme/site/tree/main").is_err());
+        assert!(safe_relative_path("../outside").is_err());
+    }
+
+    #[test]
+    fn private_repository_token_encryption_authenticates_ciphertext() {
+        let master_key = [42; 32];
+        let nonce = [7; 12];
+        let encrypted = encrypt_token_with_key(&master_key, nonce, "ghp-example-token").unwrap();
+        assert_eq!(
+            decrypt_token_with_key(&master_key, &encrypted).unwrap(),
+            "ghp-example-token"
+        );
+        let mut tampered = encrypted.into_bytes();
+        let last = tampered.len() - 1;
+        tampered[last] = if tampered[last] == b'0' { b'1' } else { b'0' };
+        assert!(
+            decrypt_token_with_key(&master_key, &String::from_utf8(tampered).unwrap()).is_err()
+        );
+    }
+
+    #[test]
+    fn offline_zip_extracts_site_folder_and_rejects_traversal() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "repo/docs/index.html",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"<h1>Offline</h1>").unwrap();
+        zip.start_file(
+            "repo/docs/assets/site.css",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"body{}").unwrap();
+        let archive = zip.finish().unwrap().into_inner();
+
+        let destination = env::temp_dir().join(format!("alex-offline-test-{}", Uuid::new_v4()));
+        extract_offline_archive(&archive, &destination, "docs", true).unwrap();
+        assert_eq!(
+            std::fs::read(destination.join("index.html")).unwrap(),
+            b"<h1>Offline</h1>"
+        );
+        assert_eq!(
+            std::fs::read(destination.join("assets/site.css")).unwrap(),
+            b"body{}"
+        );
+        std::fs::remove_dir_all(destination).unwrap();
+
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("../escape.html", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"unsafe").unwrap();
+        let unsafe_archive = zip.finish().unwrap().into_inner();
+        assert!(validate_offline_archive(&unsafe_archive).is_err());
     }
 
     #[tokio::test]

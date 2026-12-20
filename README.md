@@ -13,24 +13,26 @@ You can run the dashboard and manage app settings without Android build tools. A
 
 ## First-time setup
 
-1. Create a MySQL database:
+1. Create the database and tables by running [`data.sql`](./data.sql) in MySQL Workbench, or from a Bash-compatible shell:
 
-   ```sql
-   CREATE DATABASE alex CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ```sh
+   mysql -u root -p < data.sql
    ```
 
-   Configure a MySQL user with permission to create and modify tables in this database. A-LEX creates its tables automatically at startup.
+   The MySQL account running the script needs permission to create databases and tables. If you use a separate account for A-LEX, grant it access to the `alex` database (including permission to create tables). A-LEX also creates missing tables automatically when it starts, so running this script is optional.
 
-2. Copy `.env.example` to `.env` and set `DATABASE_URL` to your MySQL connection string. For example:
+2. Create or edit `.env` and set `DATABASE_URL` to your MySQL connection string. For example:
 
    ```dotenv
    DATABASE_URL=mysql://alex_user:your_password@localhost/alex
    ALEX_LISTEN=127.0.0.1:8080
    ALEX_PUBLIC_URL=http://127.0.0.1:8080
    ALEX_COOKIE_SECURE=false
+   # Required only to save private GitHub tokens:
+   # ALEX_GITHUB_ENCRYPTION_KEY=<64-hex-character-key>
    ```
 
-   Keep `.env` private; do not commit database credentials. Set `ALEX_PUBLIC_URL` to the URL users can reach if you want generated QR codes to work outside your computer.
+   Keep `.env` private; do not commit database credentials or encryption keys. Set `ALEX_PUBLIC_URL` to the URL users can reach if you want generated QR codes to work outside your computer. For private repositories, generate a random 32-byte key (for example, `openssl rand -hex 32`), set it as `ALEX_GITHUB_ENCRYPTION_KEY`, and keep the same key backed up securely.
 
 3. If you plan to build APKs, install the Android SDK packages:
 
@@ -62,10 +64,13 @@ You can run the dashboard and manage app settings without Android build tools. A
    - **Splash**: choose a splash style and duration, then save.
    - **Onboarding**: add, edit, reorder, or remove up to five slides, then save.
    - **Notifications**: upload the Firebase `google-services.json` for the app’s package.
+   - **Offline**: bundle a static GitHub site (public or private), upload a local ZIP containing `index.html`, or customize the offline fallback message.
 
    App details and supported configuration are saved in MySQL under your account. Sign in again later to continue editing or building.
 
-6. Open **Build**, select **Build APK**, and follow the live build output. When it succeeds, download the APK. The dashboard also shows the download QR code. Select **Rebuild** from My Apps whenever you want another build from the saved configuration.
+6. Open **Build**, select **Build APK**, and follow the live stage tracker and build output. A-LEX packages the selected offline site into the APK. When the device loses internet, the app opens those bundled pages and returns to the live website when connectivity comes back. When the build succeeds, download the APK or QR code. Select **Rebuild** from My Apps whenever you want another build from the saved configuration.
+
+For private GitHub repositories, create a fine-grained personal access token with read-only **Contents** access to only the required repository. A-LEX encrypts the token in MySQL using `ALEX_GITHUB_ENCRYPTION_KEY`; it is never returned to the browser. The key must remain unchanged to use the saved token. Local ZIP uploads are limited to 50 MB compressed and 100 MB unpacked; select the folder containing `index.html` if the site is nested inside the archive.
 
 The **Product tour** link shows the GIF walkthrough. **Settings** shows the signed-in account and provides a logout action.
 
@@ -103,11 +108,14 @@ Generated Android projects are written to `projects/<package>/`. Uploaded icons 
 
 Dashboard build output is streamed live using Server-Sent Events. Firebase Android configuration is checked against the app’s package and included in the generated project. Sending push notifications from the A-LEX server is not enabled; that requires Firebase service-account credentials.
 
+The six tutorial animations can be regenerated with `cargo run --example generate_gifs`.
+
 ## Troubleshooting
 
 - **MySQL connection fails:** ensure the server is running, the database exists, and `DATABASE_URL` credentials are correct.
 - **Dashboard port is occupied:** set `ALEX_LISTEN=127.0.0.1:8081` in `.env` and open that address.
 - **Verification fails:** check that the filename is at the website root, the URL is publicly accessible, and the response body contains only the exact token.
 - **Gradle or SDK build fails:** install JDK 17, Gradle, Android platform 34, and build-tools 34.0.0; check `PATH` and `ANDROID_HOME` or `ANDROID_SDK_ROOT`.
+- **GitHub site build fails:** check the repository URL, branch, and selected site folder; private repositories need a read-only token and the same `ALEX_GITHUB_ENCRYPTION_KEY` used when saving it.
 - **QR code does not work on another device:** set `ALEX_PUBLIC_URL` to an address reachable from that device. `127.0.0.1` refers to the device itself, not the computer running A-LEX.
 - **Production deployment:** use HTTPS behind a trusted reverse proxy, set `ALEX_COOKIE_SECURE=true`, and restrict access to generated files and keystores.

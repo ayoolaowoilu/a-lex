@@ -1,10 +1,18 @@
 package {{ package }}
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieDrawable
@@ -12,25 +20,59 @@ import com.airbnb.lottie.LottieDrawable
 class SplashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val splashType = "{{ splash_type }}"
-        if (splashType == "lottie") {
-            setContentView(LottieAnimationView(this).apply {
+        when ("{{ splash_type }}") {
+            "lottie" -> setContentView(LottieAnimationView(this).apply {
                 setAnimation("splash.json")
                 repeatCount = LottieDrawable.INFINITE
                 playAnimation()
             })
-        } else {
-            setContentView(TextView(this).apply {
-                text = if (splashType == "slideshow") {{ slide_title_kotlin }} else {{ app_name_kotlin }}
+            "slideshow" -> setContentView(createImageSplash())
+            else -> setContentView(TextView(this).apply {
+                text = {{ app_name_kotlin }}
                 textSize = 28f
-                gravity = android.view.Gravity.CENTER
-                setTextColor(android.graphics.Color.rgb(91, 77, 255))
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(91, 77, 255))
             })
         }
         Handler(Looper.getMainLooper()).postDelayed({
-            val firstLaunch = !getSharedPreferences("alex", MODE_PRIVATE).getBoolean("onboarding_done", false)
+            val firstLaunch = !getSharedPreferences("alex", MODE_PRIVATE)
+                .getBoolean("onboarding_done", false)
             startActivity(Intent(this, if (firstLaunch) OnboardingActivity::class.java else MainActivity::class.java))
             finish()
         }, {{ duration }})
+    }
+
+    private fun createImageSplash(): FrameLayout {
+        val frame = FrameLayout(this)
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageDrawable(Drawable.createFromStream(assets.open("splash.png"), null))
+        }
+        frame.addView(image, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val brand = TextView(this).apply {
+            text = {{ app_name_kotlin }}
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setShadowLayer(12f, 0f, 2f, Color.BLACK)
+        }
+        frame.addView(brand, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        ).apply { setMargins(24, 24, 24, 42) })
+        AnimatorSet().apply {
+            playTogether(
+                ObjectAnimator.ofFloat(image, "scaleX", 1f, 1.09f),
+                ObjectAnimator.ofFloat(image, "scaleY", 1f, 1.09f),
+                ObjectAnimator.ofFloat(image, "alpha", .88f, 1f)
+            )
+            duration = {{ duration }}
+            start()
+        }
+        return frame
     }
 }
