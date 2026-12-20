@@ -1,0 +1,40 @@
+package {{ package }}
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class OnboardingActivity : Activity() {
+    private val slides = listOf(
+        {% for slide in config.onboarding|default([]) %}
+        Pair("{{ slide.title|default('Welcome')|replace('"','\\"') }}", "{{ slide.description|default('')|replace('"','\\"') }}"),
+        {% endfor %}
+        Pair("{{ app_name }}", "A better way to experience our website.")
+    )
+    private var current = 0
+    private lateinit var title: TextView
+    private lateinit var description: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(36, 36, 36, 36) }
+        title = TextView(this).apply { textSize = 26f; gravity = Gravity.CENTER }
+        description = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setPadding(0, 20, 0, 28) }
+        val next = Button(this).apply { text = "Continue"; setOnClickListener { advance() } }
+        layout.addView(title); layout.addView(description); layout.addView(next)
+        setContentView(layout)
+        render()
+    }
+
+    private fun render() { title.text = slides[current].first; description.text = slides[current].second }
+    private fun advance() {
+        if (++current < slides.size) render() else {
+            getSharedPreferences("alex", MODE_PRIVATE).edit().putBoolean("onboarding_done", true).apply()
+            startActivity(Intent(this, MainActivity::class.java)); finish()
+        }
+    }
+}

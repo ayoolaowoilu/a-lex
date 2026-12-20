@@ -1,0 +1,46 @@
+package {{ package }}
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+
+class MainActivity : Activity() {
+    private lateinit var webView: WebView
+    private val website = "{{ url }}"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        webView = WebView(this)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.webViewClient = WebViewClient()
+        setContentView(webView)
+        loadWebsite()
+    }
+
+    private fun loadWebsite() {
+        if (isOnline()) webView.loadUrl(website) else {
+            webView.loadData(
+                "<html><meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;text-align:center;padding:20vh 8vw;color:#333'><h2>You're offline</h2><p>Connect to the internet and try again.</p><button onclick='location.reload()'>Try again</button></body></html>",
+                "text/html", "UTF-8"
+            )
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    }
+}
