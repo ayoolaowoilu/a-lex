@@ -1,1 +1,6 @@
 /target
+.env
+/uploads/
+/projects/
+/keystores/
+/builds/

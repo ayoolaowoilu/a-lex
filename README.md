@@ -31,7 +31,7 @@ A-LEX is a Rust CLI and embedded web dashboard for preparing, signing, and distr
    # or: cargo run -- serve
    ```
 
-   The dashboard listens at <http://127.0.0.1:8080>. Set `ALEX_LISTEN` to change the bind address.
+   The dashboard listens at <http://127.0.0.1:8080>. Set `ALEX_LISTEN` to change the bind address and `ALEX_PUBLIC_URL` to configure the absolute URL encoded in download QR codes.
 
 ## CLI
 
@@ -61,4 +61,4 @@ Build output is streamed to the dashboard with Server-Sent Events. APK generatio
 - **Dashboard port is occupied:** set `ALEX_LISTEN=127.0.0.1:8081` (or another available address).
 - **Ownership check fails:** confirm the filename is at the website root, the response is public plain text, and the response body contains the token exactly.
 - **Gradle / SDK build fails:** install JDK 17, Gradle, `platforms;android-34`, and `build-tools;34.0.0`; confirm `ANDROID_HOME` or `ANDROID_SDK_ROOT` is configured.
-- **Production deployment:** terminate TLS at a trusted reverse proxy, restrict access to generated files and keystores, and set secure cookie options for HTTPS deployments.
+- **Production deployment:** terminate TLS at a trusted reverse proxy, set `ALEX_COOKIE_SECURE=true`, restrict access to generated files and keystores, and replace the development signing-key policy before distributing apps publicly.

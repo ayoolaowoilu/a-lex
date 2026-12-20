@@ -2,39 +2,100 @@ package {{ package }}
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
 
 class OnboardingActivity : Activity() {
     private val slides = listOf(
-        {% for slide in config.onboarding|default([]) %}
-        Pair("{{ slide.title|default('Welcome')|replace('"','\\"') }}", "{{ slide.description|default('')|replace('"','\\"') }}"),
+        {% for slide in slides %}
+        Pair({{ slide.title }}, {{ slide.description }}),
         {% endfor %}
-        Pair("{{ app_name }}", "A better way to experience our website.")
     )
-    private var current = 0
-    private lateinit var title: TextView
-    private lateinit var description: TextView
+    private lateinit var pager: ViewPager2
+    private lateinit var next: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(36, 36, 36, 36) }
-        title = TextView(this).apply { textSize = 26f; gravity = Gravity.CENTER }
-        description = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setPadding(0, 20, 0, 28) }
-        val next = Button(this).apply { text = "Continue"; setOnClickListener { advance() } }
-        layout.addView(title); layout.addView(description); layout.addView(next)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+        }
+        pager = ViewPager2(this).apply {
+            adapter = SlideAdapter(slides)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        val dots = TabLayout(this).apply {
+            tabMode = TabLayout.MODE_FIXED
+            tabGravity = TabLayout.GRAVITY_CENTER
+        }
+        next = Button(this).apply { setOnClickListener { advance() } }
+        layout.addView(pager)
+        layout.addView(dots)
+        layout.addView(next)
         setContentView(layout)
-        render()
+        TabLayoutMediator(dots, pager) { _, _ -> }.attach()
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) { updateButton(position) }
+        })
+        updateButton(0)
     }
 
-    private fun render() { title.text = slides[current].first; description.text = slides[current].second }
+    private fun updateButton(position: Int) {
+        next.text = if (position == slides.lastIndex) "Get started" else "Continue"
+    }
+
     private fun advance() {
-        if (++current < slides.size) render() else {
+        if (pager.currentItem < slides.lastIndex) pager.currentItem++
+        else {
             getSharedPreferences("alex", MODE_PRIVATE).edit().putBoolean("onboarding_done", true).apply()
-            startActivity(Intent(this, MainActivity::class.java)); finish()
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
         }
+    }
+
+    private class SlideAdapter(private val slides: List<Pair<String, String>>) :
+        RecyclerView.Adapter<SlideAdapter.Holder>() {
+        class Holder(val title: TextView, val description: TextView) : RecyclerView.ViewHolder(
+            LinearLayout(title.context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(24, 24, 24, 24)
+                addView(title)
+                addView(description)
+            }
+        )
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val title = TextView(parent.context).apply {
+                textSize = 26f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(35, 34, 55))
+            }
+            val description = TextView(parent.context).apply {
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(120, 119, 140))
+                setPadding(0, 20, 0, 0)
+            }
+            return Holder(title, description)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            holder.title.text = slides[position].first
+            holder.description.text = slides[position].second
+        }
+
+        override fun getItemCount() = slides.size
     }
 }

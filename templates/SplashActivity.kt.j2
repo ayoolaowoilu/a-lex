@@ -6,21 +6,31 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.widget.TextView
+import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieDrawable
 
 class SplashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val title = TextView(this).apply {
-            text = "{{ app_name }}"
-            textSize = 28f
-            gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.rgb(91, 77, 255))
+        val splashType = "{{ splash_type }}"
+        if (splashType == "lottie") {
+            setContentView(LottieAnimationView(this).apply {
+                setAnimation("splash.json")
+                repeatCount = LottieDrawable.INFINITE
+                playAnimation()
+            })
+        } else {
+            setContentView(TextView(this).apply {
+                text = if (splashType == "slideshow") {{ slide_title_kotlin }} else {{ app_name_kotlin }}
+                textSize = 28f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.rgb(91, 77, 255))
+            })
         }
-        setContentView(title)
         Handler(Looper.getMainLooper()).postDelayed({
             val firstLaunch = !getSharedPreferences("alex", MODE_PRIVATE).getBoolean("onboarding_done", false)
             startActivity(Intent(this, if (firstLaunch) OnboardingActivity::class.java else MainActivity::class.java))
             finish()
-        }, {{ config.splash.duration|default(1800) }})
+        }, {{ duration }})
     }
 }
