@@ -27,12 +27,18 @@ class SplashActivity : Activity() {
                 playAnimation()
             })
             "slideshow" -> setContentView(createImageSplash())
-            else -> setContentView(TextView(this).apply {
-                text = {{ app_name_kotlin }}
-                textSize = 28f
-                gravity = Gravity.CENTER
-                setTextColor(Color.rgb(91, 77, 255))
-            })
+            else -> {
+                {% if splash_show_text == "true" %}
+                setContentView(TextView(this).apply {
+                    text = {{ site_title_kotlin }}
+                    textSize = 28f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(91, 77, 255))
+                })
+                {% else %}
+                setContentView(FrameLayout(this).apply { setBackgroundColor(Color.rgb(248, 247, 255)) })
+                {% endif %}
+            }
         }
         Handler(Looper.getMainLooper()).postDelayed({
             val firstLaunch = !getSharedPreferences("alex", MODE_PRIVATE)
@@ -43,27 +49,39 @@ class SplashActivity : Activity() {
     }
 
     private fun createImageSplash(): FrameLayout {
-        val frame = FrameLayout(this)
+        val frame = FrameLayout(this).apply { setBackgroundColor(Color.rgb(248, 247, 255)) }
+        {% if splash_has_image == "true" %}
         val image = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.{{ "FIT_CENTER" if splash_image_fit == "contain" else "CENTER_CROP" }}
             setImageDrawable(Drawable.createFromStream(assets.open("splash.png"), null))
         }
         frame.addView(image, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
+        {% endif %}
+        {% if splash_show_site_icon == "true" %}
+        val icon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(Drawable.createFromStream(assets.open("site-logo.png"), null))
+        }
+        frame.addView(icon, FrameLayout.LayoutParams(dp(104), dp(104), Gravity.CENTER))
+        {% endif %}
+        {% if splash_show_text == "true" %}
         val brand = TextView(this).apply {
-            text = {{ app_name_kotlin }}
+            text = {{ site_title_kotlin }}
             textSize = 17f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(if ({{ splash_has_image }} ) Color.WHITE else Color.rgb(35, 34, 55))
             setShadowLayer(12f, 0f, 2f, Color.BLACK)
         }
         frame.addView(brand, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM
-        ).apply { setMargins(24, 24, 24, 42) })
+        ).apply { setMargins(dp(24), dp(24), dp(24), dp(42)) })
+        {% endif %}
+        {% if splash_has_image == "true" %}
         AnimatorSet().apply {
             playTogether(
                 ObjectAnimator.ofFloat(image, "scaleX", 1f, 1.09f),
@@ -73,6 +91,9 @@ class SplashActivity : Activity() {
             duration = {{ duration }}
             start()
         }
+        {% endif %}
         return frame
     }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }

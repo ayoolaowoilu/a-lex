@@ -8,7 +8,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use axum_extra::extract::cookie::Cookie;
 use clap::{Parser, Subcommand};
@@ -28,7 +28,7 @@ use std::{
     env,
     io::IsTerminal,
     io::{Cursor, Read},
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::{Path as FsPath, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex},
@@ -199,6 +199,8 @@ impl IntoResponse for ApiError {
             (StatusCode::UNAUTHORIZED, detail)
         } else if detail == "email already registered; log in instead" {
             (StatusCode::CONFLICT, detail)
+        } else if detail == "cannot delete a build while it is in progress" {
+            (StatusCode::CONFLICT, detail)
         } else if detail.ends_with("not found") {
             (StatusCode::NOT_FOUND, detail)
         } else {
@@ -221,6 +223,7 @@ struct NewApp {
     name: String,
     package: String,
     url: String,
+    description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +256,15 @@ struct AppRecord {
     last_build_id: Option<String>,
 }
 
+#[derive(Serialize)]
+struct BuildRecord {
+    id: String,
+    status: String,
+    created_at: String,
+    has_apk: bool,
+    has_qr: bool,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
@@ -263,7 +275,21 @@ async fn main() -> anyhow::Result<()> {
         CommandLine::Serve => serve(state).await,
         CommandLine::Init { url, name, package } => {
             let user_id = cli_user(&state.db).await?;
-            let id = create_app(&state.db, &user_id, NewApp { name, package, url }).await?;
+            let metadata_url = url.clone();
+            let id = create_app(
+                &state.db,
+                &user_id,
+                NewApp {
+                    name,
+                    package,
+                    url,
+                    description: None,
+                },
+            )
+            .await?;
+            if let Err(error) = sync_site_defaults(&state, &id, &metadata_url).await {
+                eprintln!("Website defaults could not be fetched: {error:#}");
+            }
             let row = sqlx::query("SELECT url,verify_file,verify_token FROM apps WHERE id=?")
                 .bind(&id)
                 .fetch_one(&state.db)
@@ -364,7 +390,13 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
             "/api/apps/{id}",
             get(get_app).patch(update_app).delete(delete_app),
         )
+        .route(
+            "/api/apps/{id}/verification-file",
+            get(download_verification_file),
+        )
         .route("/api/apps/{id}/icon", get(get_icon).post(upload_icon))
+        .route("/api/apps/{id}/icon/use-site", post(use_site_icon))
+        .route("/api/apps/{id}/site-defaults", post(refresh_site_defaults))
         .route(
             "/api/apps/{id}/media/{name}",
             get(get_customization_media).post(upload_customization_media),
@@ -373,6 +405,8 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
         .route("/api/apps/{id}/firebase", post(upload_firebase))
         .route("/api/apps/{id}/verify", post(verify_app))
         .route("/api/apps/{id}/build", post(start_build))
+        .route("/api/apps/{id}/builds", get(build_history))
+        .route("/api/builds/{id}", delete(delete_build))
         .route("/api/builds/{id}/events", get(build_events))
         .route("/api/builds/{id}/download", get(download_build))
         .route("/api/builds/{id}/qr", get(download_qr))
@@ -473,14 +507,9 @@ async fn register(
 }
 
 fn is_duplicate_email(error: &sqlx::Error) -> bool {
-    error
-        .as_database_error()
-        .is_some_and(|database_error| {
-            is_duplicate_email_details(
-                database_error.code().as_deref(),
-                database_error.message(),
-            )
-        })
+    error.as_database_error().is_some_and(|database_error| {
+        is_duplicate_email_details(database_error.code().as_deref(), database_error.message())
+    })
 }
 
 fn is_duplicate_email_details(code: Option<&str>, message: &str) -> bool {
@@ -614,8 +643,19 @@ async fn new_app(
     Json(body): Json<NewApp>,
 ) -> ApiResult<Json<Value>> {
     let user_id = require_user(&state.db, &headers).await?;
+    let website_url = body.url.clone();
     let id = create_app(&state.db, &user_id, body).await?;
-    Ok(Json(json!({"id":id})))
+    let warning = match sync_site_defaults(&state, &id, &website_url).await {
+        Ok(warning) => warning,
+        Err(error) => {
+            let message = format!("{error:#}");
+            eprintln!("could not fetch website defaults for app {id}: {message}");
+            Some(format!(
+                "The app was created, but website defaults could not be fetched: {message}"
+            ))
+        }
+    };
+    Ok(Json(json!({"id":id,"metadata_warning":warning})))
 }
 
 async fn create_app(db: &MySqlPool, user_id: &str, body: NewApp) -> anyhow::Result<String> {
@@ -630,6 +670,11 @@ async fn create_app(db: &MySqlPool, user_id: &str, body: NewApp) -> anyhow::Resu
             "package must be a valid reverse-domain identifier, such as com.example.site"
         );
     }
+    if body.description.as_ref().is_some_and(|description| {
+        description.len() > 500 || description.chars().any(char::is_control)
+    }) {
+        anyhow::bail!("app description must be at most 500 characters");
+    }
     let parsed = reqwest::Url::parse(&body.url).context("URL must be absolute")?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         anyhow::bail!("URL must use http or https");
@@ -639,9 +684,465 @@ async fn create_app(db: &MySqlPool, user_id: &str, body: NewApp) -> anyhow::Resu
     let file = format!("alex-verify-{token}.txt");
     sqlx::query("INSERT INTO apps (id,user_id,name,package,url,verify_token,verify_file,config_json) VALUES (?,?,?,?,?,?,?,?)")
         .bind(&id).bind(user_id).bind(body.name.trim()).bind(body.package).bind(parsed.to_string()).bind(token)
-        .bind(file).bind(json!({"splash":{"type":"static","duration":1800},"onboarding":[],"notifications":false,"offline":{"source":"fallback","title":"You're offline","message":"Reconnect to the internet and try again."}}))
+        .bind(file).bind(json!({"splash":{"type":"static","duration":1800,"image":false,"show_text":false,"show_site_icon":false},"site_metadata":{"title":body.name.trim(),"description":body.description.unwrap_or_default(),"icon_available":false,"hero_available":false},"onboarding":[],"notifications":false,"offline":{"source":"fallback","title":"You're offline","message":"Reconnect to the internet and try again."}}))
         .execute(db).await?;
     Ok(id)
+}
+
+struct SiteMetadata {
+    title: String,
+    description: String,
+    icon_urls: Vec<String>,
+    hero_url: Option<String>,
+}
+
+fn is_public_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => {
+            let [a, b, c, _] = address.octets();
+            !address.is_private()
+                && !address.is_loopback()
+                && !address.is_link_local()
+                && !address.is_unspecified()
+                && !address.is_multicast()
+                && !address.is_broadcast()
+                && a != 0
+                && a < 224
+                && !(a == 100 && (64..=127).contains(&b))
+                && !(a == 192 && b == 0)
+                && !(a == 192 && b == 0 && c == 2)
+                && !(a == 192 && b == 88 && c == 99)
+                && !(a == 198 && (b == 18 || b == 19))
+                && !(a == 198 && b == 51 && c == 100)
+                && !(a == 203 && b == 0 && c == 113)
+        }
+        IpAddr::V6(address) => {
+            if let Some(mapped) = address.to_ipv4_mapped() {
+                return is_public_ip(IpAddr::V4(mapped));
+            }
+            let segments = address.segments();
+            let globally_routed_unicast = segments[0] & 0xe000 == 0x2000;
+            let reserved_2001_range = segments[0] == 0x2001 && segments[1] & 0xfe00 == 0;
+            globally_routed_unicast
+                && segments[0] != 0x2002
+                && segments[0] != 0x3fff
+                && !reserved_2001_range
+                && !(segments[0] == 0x2001 && segments[1] == 0x0db8)
+        }
+    }
+}
+
+async fn metadata_client(url: &reqwest::Url) -> anyhow::Result<Client> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("website URL has no hostname"))?;
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| anyhow!("website URL has no valid port"))?;
+    let addresses: Vec<_> = if let Ok(ip) = host.parse::<IpAddr>() {
+        vec![SocketAddr::new(ip, port)]
+    } else {
+        tokio::net::lookup_host((host, port))
+            .await
+            .context("could not resolve website hostname")?
+            .collect()
+    };
+    if addresses.is_empty() || addresses.iter().any(|address| !is_public_ip(address.ip())) {
+        anyhow::bail!("website hostname must resolve only to public IP addresses");
+    }
+    Client::builder()
+        .timeout(Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("A-LEX website-metadata")
+        .resolve(host, addresses[0])
+        .build()
+        .context("could not initialize website metadata client")
+}
+
+async fn get_site_response(
+    mut url: reqwest::Url,
+    same_origin_as: Option<&reqwest::Url>,
+) -> anyhow::Result<(reqwest::Response, reqwest::Url)> {
+    for redirects in 0..=5 {
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            anyhow::bail!("website redirects must use public http or https URLs");
+        }
+        if let Some(origin) = same_origin_as {
+            if url.scheme() != origin.scheme()
+                || url.host_str() != origin.host_str()
+                || url.port_or_known_default() != origin.port_or_known_default()
+            {
+                anyhow::bail!("website image redirects must remain on the same origin");
+            }
+        }
+        let client = metadata_client(&url).await?;
+        let response = client.get(url.clone()).send().await?;
+        if !response.status().is_redirection() {
+            return Ok((response, url));
+        }
+        if redirects == 5 {
+            anyhow::bail!("website redirected too many times");
+        }
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| anyhow!("website redirect is missing a valid location"))?;
+        url = url.join(location)?;
+    }
+    unreachable!("redirect loop always returns or fails")
+}
+
+fn parse_html_attributes(tag: &str) -> HashMap<String, String> {
+    let bytes = tag.as_bytes();
+    let mut index = 1;
+    while index < bytes.len() && !bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    let mut attributes = HashMap::new();
+    while index < bytes.len() {
+        while index < bytes.len()
+            && (bytes[index].is_ascii_whitespace() || matches!(bytes[index], b'/' | b'>'))
+        {
+            index += 1;
+        }
+        let start = index;
+        while index < bytes.len()
+            && !bytes[index].is_ascii_whitespace()
+            && !matches!(bytes[index], b'=' | b'/' | b'>')
+        {
+            index += 1;
+        }
+        if start == index {
+            break;
+        }
+        let key = String::from_utf8_lossy(&bytes[start..index]).to_ascii_lowercase();
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        let mut value = String::new();
+        if index < bytes.len() && bytes[index] == b'=' {
+            index += 1;
+            while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+                index += 1;
+            }
+            if index < bytes.len() && matches!(bytes[index], b'\'' | b'"') {
+                let quote = bytes[index];
+                index += 1;
+                let value_start = index;
+                while index < bytes.len() && bytes[index] != quote {
+                    index += 1;
+                }
+                value = String::from_utf8_lossy(&bytes[value_start..index]).into_owned();
+                index = index.saturating_add(1);
+            } else {
+                let value_start = index;
+                while index < bytes.len()
+                    && !bytes[index].is_ascii_whitespace()
+                    && bytes[index] != b'>'
+                {
+                    index += 1;
+                }
+                value = String::from_utf8_lossy(&bytes[value_start..index]).into_owned();
+            }
+        }
+        attributes.insert(key, decode_html_entities(&value));
+    }
+    attributes
+}
+
+fn html_tags(html: &str, tag_name: &str) -> Vec<HashMap<String, String>> {
+    let lower = html.to_ascii_lowercase();
+    let needle = format!("<{tag_name}");
+    let mut tags = Vec::new();
+    let mut offset = 0;
+    while let Some(found) = lower[offset..].find(&needle) {
+        let start = offset + found;
+        let after_name = start + needle.len();
+        if lower
+            .as_bytes()
+            .get(after_name)
+            .is_some_and(|byte| !byte.is_ascii_whitespace() && *byte != b'>' && *byte != b'/')
+        {
+            offset = after_name;
+            continue;
+        }
+        let Some(end) = lower[after_name..].find('>') else {
+            break;
+        };
+        let end = after_name + end;
+        tags.push(parse_html_attributes(&html[start..=end]));
+        offset = end + 1;
+    }
+    tags
+}
+
+fn decode_html_entities(value: &str) -> String {
+    value
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn clean_html_text(value: &str) -> String {
+    let mut text = String::with_capacity(value.len());
+    let mut in_tag = false;
+    for character in value.chars() {
+        match character {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                text.push(' ');
+            }
+            _ if !in_tag => text.push(character),
+            _ => {}
+        }
+    }
+    decode_html_entities(&text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn parse_site_metadata(html: &str, page_url: &reqwest::Url) -> SiteMetadata {
+    let metas = html_tags(html, "meta");
+    let get_meta = |key: &str| {
+        metas
+            .iter()
+            .find(|meta| {
+                meta.get("property")
+                    .or_else(|| meta.get("name"))
+                    .is_some_and(|value| value.eq_ignore_ascii_case(key))
+            })
+            .and_then(|meta| meta.get("content"))
+            .map(|value| clean_html_text(value))
+            .unwrap_or_default()
+    };
+    let title_tag = {
+        let lower = html.to_ascii_lowercase();
+        lower
+            .find("<title")
+            .and_then(|start| lower[start..].find('>').map(|end| (start, start + end + 1)))
+            .and_then(|(_, content_start)| {
+                lower[content_start..]
+                    .find("</title>")
+                    .map(|end| clean_html_text(&html[content_start..content_start + end]))
+            })
+            .unwrap_or_default()
+    };
+    let title = [get_meta("og:title"), title_tag]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let description = [get_meta("description"), get_meta("og:description")]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let mut icon_urls = Vec::new();
+    let mut apple_touch = Vec::new();
+    for link in html_tags(html, "link") {
+        let Some(href) = link.get("href").filter(|href| !href.is_empty()) else {
+            continue;
+        };
+        let rel = link
+            .get("rel")
+            .map(String::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if rel.split_whitespace().any(|rel| rel == "icon") {
+            icon_urls.push(href.to_owned());
+        } else if rel.contains("apple-touch-icon") {
+            apple_touch.push(href.to_owned());
+        }
+    }
+    icon_urls.extend(apple_touch);
+    if let Some(favicon) = page_url.join("/favicon.ico").ok() {
+        icon_urls.push(favicon.to_string());
+    }
+    let hero_url = get_meta("og:image");
+    SiteMetadata {
+        title,
+        description,
+        icon_urls,
+        hero_url: (!hero_url.is_empty()).then_some(hero_url),
+    }
+}
+
+async fn bounded_response_bytes(
+    mut response: reqwest::Response,
+    limit: usize,
+    context: &str,
+) -> anyhow::Result<Vec<u8>> {
+    response.error_for_status_ref()?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        anyhow::bail!("{context} exceeds the {limit}-byte download limit");
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > limit {
+            anyhow::bail!("{context} exceeds the {limit}-byte download limit");
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+async fn download_site_image(candidate: &str, page_url: &reqwest::Url) -> anyhow::Result<Vec<u8>> {
+    let image_url = page_url.join(candidate)?;
+    if image_url.host_str() != page_url.host_str()
+        || image_url.port_or_known_default() != page_url.port_or_known_default()
+        || image_url.scheme() != page_url.scheme()
+        || !image_url.username().is_empty()
+        || image_url.password().is_some()
+    {
+        anyhow::bail!("website image must use the same origin as the website");
+    }
+    let (response, _) = get_site_response(image_url, Some(page_url)).await?;
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.to_ascii_lowercase().starts_with("image/"))
+    {
+        anyhow::bail!("website image response is not an image");
+    }
+    let bytes = bounded_response_bytes(response, 5 * 1024 * 1024, "website image").await?;
+    image::load_from_memory(&bytes).context("website image format is not supported")?;
+    Ok(bytes)
+}
+
+async fn save_site_image(bytes: &[u8], path: &FsPath, max_size: u32) -> anyhow::Result<()> {
+    let image = image::load_from_memory(bytes)?;
+    let image = image.resize(max_size, max_size, FilterType::Lanczos3);
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    image.save_with_format(path, ImageFormat::Png)?;
+    Ok(())
+}
+
+async fn sync_site_defaults(
+    state: &AppState,
+    app_id: &str,
+    url: &str,
+) -> anyhow::Result<Option<String>> {
+    let page_url = reqwest::Url::parse(url)?;
+    if !matches!(page_url.scheme(), "http" | "https")
+        || !page_url.username().is_empty()
+        || page_url.password().is_some()
+    {
+        anyhow::bail!("website URL must be a public http or https address");
+    }
+    let (response, page_url) = get_site_response(page_url, None).await?;
+    let html = bounded_response_bytes(response, 2 * 1024 * 1024, "website HTML").await?;
+    let html = String::from_utf8_lossy(&html);
+    let metadata = parse_site_metadata(&html, &page_url);
+    let customization = PathBuf::from("uploads").join(app_id).join("customization");
+    let icon_path = customization.join("site-logo.png");
+    let mut icon_saved = false;
+    let mut icon_error = None;
+    for candidate in &metadata.icon_urls {
+        match download_site_image(candidate, &page_url).await {
+            Ok(bytes) => match save_site_image(&bytes, &icon_path, 1024).await {
+                Ok(()) => {
+                    icon_saved = true;
+                    break;
+                }
+                Err(error) => icon_error = Some(error.to_string()),
+            },
+            Err(error) => icon_error = Some(error.to_string()),
+        }
+    }
+    let hero_path = customization.join("site-hero.png");
+    let mut hero_saved = false;
+    if let Some(hero_url) = metadata.hero_url.as_deref() {
+        match download_site_image(hero_url, &page_url).await {
+            Ok(bytes) => match save_site_image(&bytes, &hero_path, 1600).await {
+                Ok(()) => hero_saved = true,
+                Err(error) => icon_error = Some(error.to_string()),
+            },
+            Err(error) => icon_error = Some(error.to_string()),
+        }
+    }
+    let mut config: Value = sqlx::query_scalar("SELECT config_json FROM apps WHERE id=?")
+        .bind(app_id)
+        .fetch_one(&state.db)
+        .await?;
+    if !config.is_object() {
+        config = json!({});
+    }
+    let previous_title = config
+        .pointer("/site_metadata/title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let previous_description = config
+        .pointer("/site_metadata/description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    config["site_metadata"] = json!({
+        "title": if metadata.title.is_empty() { previous_title } else { metadata.title.clone() },
+        "description": if metadata.description.is_empty() { previous_description } else { metadata.description.clone() },
+        "icon_available": icon_saved,
+        "hero_available": hero_saved
+    });
+    sqlx::query("UPDATE apps SET config_json=?,icon_path=COALESCE(icon_path,?) WHERE id=?")
+        .bind(config)
+        .bind(icon_saved.then(|| icon_path.to_string_lossy().to_string()))
+        .bind(app_id)
+        .execute(&state.db)
+        .await?;
+    if icon_saved || hero_saved {
+        return Ok(None);
+    }
+    Ok(Some(icon_error.unwrap_or_else(|| {
+        "No supported favicon or social preview image was found.".into()
+    })))
+}
+
+async fn refresh_site_defaults(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    own_app(&state.db, &headers, &id).await?;
+    let url: String = sqlx::query_scalar("SELECT url FROM apps WHERE id=?")
+        .bind(&id)
+        .fetch_one(&state.db)
+        .await?;
+    let warning = sync_site_defaults(&state, &id, &url).await?;
+    Ok(Json(json!({"warning":warning})))
+}
+
+async fn use_site_icon(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    own_app(&state.db, &headers, &id).await?;
+    let path = PathBuf::from("uploads")
+        .join(&id)
+        .join("customization")
+        .join("site-logo.png");
+    if !tokio::fs::try_exists(&path).await? {
+        return Err(anyhow!("fetch website defaults before selecting its icon").into());
+    }
+    sqlx::query("UPDATE apps SET icon_path=? WHERE id=?")
+        .bind(path.to_string_lossy().to_string())
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(json!({"ok":true})))
 }
 
 async fn get_app(
@@ -650,7 +1151,6 @@ async fn get_app(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     own_app(&state.db, &headers, &id).await?;
-    let _ = check_verification(&state, &id).await?;
     let app = load_app(&state.db, &id)
         .await?
         .ok_or_else(|| anyhow!("app not found"))?;
@@ -809,6 +1309,44 @@ async fn verify_app(
     Ok(Json(json!({"verified":verified})))
 }
 
+async fn download_verification_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    own_app(&state.db, &headers, &id).await?;
+    let row = sqlx::query("SELECT verify_file,verify_token FROM apps WHERE id=?")
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+    let filename: String = row.try_get("verify_file")?;
+    let token: String = row.try_get("verify_token")?;
+    Ok(verification_file_response(&filename, &token)?)
+}
+
+fn verification_file_response(filename: &str, token: &str) -> anyhow::Result<Response> {
+    let token_part = filename
+        .strip_prefix("alex-verify-")
+        .and_then(|value| value.strip_suffix(".txt"))
+        .ok_or_else(|| anyhow!("verification filename is invalid"))?;
+    if token_part.len() != 32 || !token_part.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        anyhow::bail!("verification filename is invalid");
+    }
+    let mut response = (
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        Body::from(token.to_owned()),
+    )
+        .into_response();
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))?,
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
 async fn check_verification(state: &AppState, id: &str) -> anyhow::Result<bool> {
     let row = sqlx::query("SELECT url,verify_token,verify_file FROM apps WHERE id=?")
         .bind(id)
@@ -897,6 +1435,8 @@ async fn get_icon(
 fn customization_media_name(name: &str) -> anyhow::Result<String> {
     match name {
         "splash" => Ok("splash.png".to_owned()),
+        "site-logo" => Ok("site-logo.png".to_owned()),
+        "site-hero" => Ok("site-hero.png".to_owned()),
         _ => {
             let index = name
                 .strip_prefix("slide-")
@@ -1479,6 +2019,98 @@ async fn save_icon(db: &MySqlPool, id: &str, source: &FsPath) -> anyhow::Result<
     Ok(())
 }
 
+async fn build_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(app_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    own_app(&state.db, &headers, &app_id).await?;
+    let rows = sqlx::query("SELECT id,status,CAST(created_at AS CHAR) AS created_at,apk_path,qr_path FROM builds WHERE app_id=? ORDER BY created_at DESC,id DESC")
+        .bind(app_id)
+        .fetch_all(&state.db)
+        .await?;
+    let builds = rows
+        .into_iter()
+        .map(|row| {
+            Ok(BuildRecord {
+                id: row.try_get("id")?,
+                status: row.try_get("status")?,
+                created_at: row.try_get("created_at")?,
+                has_apk: row.try_get::<Option<String>, _>("apk_path")?.is_some(),
+                has_qr: row.try_get::<Option<String>, _>("qr_path")?.is_some(),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+    Ok(Json(json!({"builds":builds})))
+}
+
+async fn delete_build(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(build_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    require_user(&state.db, &headers).await?;
+    let row = sqlx::query("SELECT app_id,status,apk_path,aab_path,qr_path FROM builds WHERE id=?")
+        .bind(&build_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| anyhow!("build not found"))?;
+    let app_id: String = row.try_get("app_id")?;
+    own_app(&state.db, &headers, &app_id).await?;
+    let status: String = row.try_get("status")?;
+    if matches!(status.as_str(), "pending" | "building") {
+        return Err(anyhow!("cannot delete a build while it is in progress").into());
+    }
+    let artifacts = [
+        row.try_get::<Option<String>, _>("apk_path")?,
+        row.try_get::<Option<String>, _>("aab_path")?,
+        row.try_get::<Option<String>, _>("qr_path")?,
+    ];
+    let result = sqlx::query("DELETE FROM builds WHERE id=? AND status IN ('success','failed')")
+        .bind(&build_id)
+        .execute(&state.db)
+        .await?;
+    if result.rows_affected() != 1 {
+        return Err(anyhow!("cannot delete a build while it is in progress").into());
+    }
+    for path in artifacts.iter().flatten() {
+        remove_build_artifact(path).await?;
+    }
+    Ok(Json(json!({"ok":true})))
+}
+
+async fn remove_build_artifact(path: &str) -> anyhow::Result<()> {
+    let mut components = FsPath::new(path).components();
+    if !matches!(components.next(), Some(std::path::Component::Normal(root)) if root == "builds") {
+        anyhow::bail!("build artifact path is outside the builds directory");
+    }
+    let Some(std::path::Component::Normal(filename)) = components.next() else {
+        anyhow::bail!("build artifact path is invalid");
+    };
+    if components.next().is_some() {
+        anyhow::bail!("build artifact path is invalid");
+    }
+    let build_dir = FsPath::new("builds");
+    let root_metadata = match tokio::fs::symlink_metadata(build_dir).await {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    if !root_metadata.is_dir() {
+        anyhow::bail!("build artifacts directory is not a directory");
+    }
+    let artifact = build_dir.join(filename);
+    match tokio::fs::symlink_metadata(&artifact).await {
+        Ok(metadata) if metadata.is_file() || metadata.file_type().is_symlink() => {
+            tokio::fs::remove_file(artifact).await?;
+        }
+        Ok(_) => anyhow::bail!("build artifact is not a file"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
+}
+
 async fn start_build(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1950,18 +2582,50 @@ async fn render_android_project(
         .and_then(Value::as_u64)
         .unwrap_or(1800)
         .clamp(500, 5000);
-    let splash_type = config
+    let splash_settings = config.get("splash").unwrap_or(&Value::Null);
+    let splash_has_image = splash_settings
+        .get("image")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let splash_show_site_icon = splash_settings
+        .get("show_site_icon")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let splash_show_text = splash_settings
+        .get("show_text")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let configured_splash_type = config
         .pointer("/splash/type")
         .and_then(Value::as_str)
         .filter(|kind| matches!(*kind, "lottie" | "slideshow" | "static"))
         .unwrap_or("static");
+    let splash_type = if splash_has_image || splash_show_site_icon {
+        "slideshow"
+    } else if configured_splash_type == "lottie" {
+        "lottie"
+    } else {
+        "static"
+    };
+    let splash_image_fit =
+        if splash_settings.get("image_source").and_then(Value::as_str) == Some("site-logo") {
+            "contain"
+        } else {
+            "cover"
+        };
+    let site_title = config
+        .pointer("/site_metadata/title")
+        .and_then(Value::as_str)
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or(name);
     let mut slides: Vec<Value> = config
         .get("onboarding")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .take(5)
-        .map(|slide| {
+        .enumerate()
+        .map(|(index, slide)| {
             let title = slide
                 .get("title")
                 .and_then(Value::as_str)
@@ -1970,19 +2634,184 @@ async fn render_android_project(
                 .get("description")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            let has_image = slide.get("image").and_then(Value::as_bool).unwrap_or(false);
+            let layout = slide
+                .get("layout")
+                .and_then(Value::as_str)
+                .filter(|layout| matches!(*layout, "image" | "mixed" | "text"))
+                .unwrap_or("text");
+            let image_fit = slide
+                .get("image_fit")
+                .and_then(Value::as_str)
+                .filter(|fit| matches!(*fit, "cover" | "contain" | "fill"))
+                .unwrap_or("cover");
+            let image_position = slide
+                .get("image_position")
+                .and_then(Value::as_str)
+                .filter(|position| matches!(*position, "top" | "center" | "bottom"))
+                .unwrap_or("center");
+            let text_alignment = slide
+                .get("text_alignment")
+                .and_then(Value::as_str)
+                .filter(|alignment| matches!(*alignment, "left" | "center" | "right"))
+                .unwrap_or("center");
+            let card_color = slide
+                .get("card_color")
+                .and_then(Value::as_str)
+                .filter(|color| {
+                    color.len() == 7
+                        && color.starts_with('#')
+                        && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+                .unwrap_or("#FFFFFF");
+            let card_radius = slide
+                .get("card_radius")
+                .and_then(Value::as_u64)
+                .unwrap_or(28)
+                .clamp(0, 40);
+            let card_shadow = slide
+                .get("card_shadow")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             json!({
                 "title": serde_json::to_string(title).unwrap_or_else(|_| "\"Welcome\"".into()),
                 "description": serde_json::to_string(description).unwrap_or_else(|_| "\"\"".into()),
-                "image": slide.get("image").and_then(Value::as_bool).unwrap_or(false)
+                "image": has_image,
+                "layout": layout,
+                "image_fit": image_fit,
+                "image_position": image_position,
+                "text_alignment": text_alignment,
+                "card_color": card_color,
+                "card_radius": card_radius,
+                "card_shadow": if card_shadow { "true" } else { "false" },
+                "image_asset": if has_image { format!("slide-{index}.png") } else { String::new() }
             })
         })
         .collect();
     if slides.is_empty() {
+        let site_title = config
+            .pointer("/site_metadata/title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or(name);
+        let site_description = config
+            .pointer("/site_metadata/description")
+            .and_then(Value::as_str)
+            .filter(|description| !description.trim().is_empty())
+            .unwrap_or("A better way to experience our website.");
         slides.push(json!({
-            "title": serde_json::to_string(name)?,
-            "description": serde_json::to_string("A better way to experience our website.")?
+            "title": serde_json::to_string(site_title)?,
+            "description": serde_json::to_string(site_description)?,
+            "image_asset": "",
+            "layout": "text",
+            "image_fit": "cover",
+            "image_position": "center",
+            "text_alignment": "center",
+            "card_color": "#FFFFFF",
+            "card_radius": 28,
+            "card_shadow": "true"
         }));
     }
+    let onboarding_settings = config.get("onboarding_settings").unwrap_or(&Value::Null);
+    let default_button_y = if onboarding_settings
+        .get("button_placement")
+        .and_then(Value::as_str)
+        == Some("top")
+    {
+        14
+    } else {
+        88
+    };
+    let button_x = onboarding_settings
+        .get("button_x")
+        .and_then(Value::as_i64)
+        .unwrap_or(50)
+        .clamp(0, 100);
+    let button_y = onboarding_settings
+        .get("button_y")
+        .and_then(Value::as_i64)
+        .unwrap_or(default_button_y)
+        .clamp(0, 100);
+    let button_width = onboarding_settings
+        .get("button_width")
+        .and_then(Value::as_i64)
+        .unwrap_or(66)
+        .clamp(25, 100);
+    let button_text_size = onboarding_settings
+        .get("button_text_size")
+        .and_then(Value::as_i64)
+        .unwrap_or(14)
+        .clamp(10, 24);
+    fn onboarding_setting<'a>(
+        settings: &'a Value,
+        name: &str,
+        allowed: &[&str],
+        default: &'a str,
+    ) -> &'a str {
+        settings
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|value| allowed.contains(value))
+            .unwrap_or(default)
+    }
+    fn onboarding_color<'a>(settings: &'a Value, name: &str, default: &'a str) -> &'a str {
+        settings
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|color| {
+                color.len() == 7
+                    && color.starts_with('#')
+                    && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .unwrap_or(default)
+    }
+    let primary_color = onboarding_color(onboarding_settings, "primary_color", "#5B4DFF");
+    let secondary_color = onboarding_color(onboarding_settings, "secondary_color", "#475569");
+    let button_color_source = onboarding_setting(
+        onboarding_settings,
+        "button_color_source",
+        &["primary", "secondary", "custom"],
+        "primary",
+    );
+    let button_color = match button_color_source {
+        "secondary" => secondary_color,
+        "custom" => onboarding_color(onboarding_settings, "button_color", primary_color),
+        _ => primary_color,
+    };
+    let button_text_color = onboarding_color(onboarding_settings, "button_text_color", "#FFFFFF");
+    let button_radius = onboarding_settings
+        .get("button_radius")
+        .and_then(Value::as_i64)
+        .unwrap_or(10)
+        .clamp(0, 28);
+    let use_cards = if onboarding_settings
+        .get("use_cards")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        "true"
+    } else {
+        "false"
+    };
+    let button_label = onboarding_settings
+        .get("button_label")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty() && value.len() <= 32)
+        .unwrap_or("Continue");
+    let finish_label = onboarding_settings
+        .get("finish_label")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty() && value.len() <= 32)
+        .unwrap_or("Get started");
+    let background = onboarding_settings
+        .get("background")
+        .and_then(Value::as_str)
+        .filter(|value| {
+            value.len() == 7
+                && value.starts_with('#')
+                && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .unwrap_or("#FAF9FF");
     let slide_title = slides
         .first()
         .and_then(|slide| slide["title"].as_str())
@@ -2004,8 +2833,30 @@ async fn render_android_project(
         "cleartext": cleartext_traffic,
         "duration": duration,
         "splash_type": splash_type,
+        "splash_has_image": if splash_has_image { "true" } else { "false" },
+        "splash_show_site_icon": if splash_show_site_icon { "true" } else { "false" },
+        "splash_show_text": if splash_show_text { "true" } else { "false" },
+        "splash_image_fit": splash_image_fit,
+        "site_title_kotlin": serde_json::to_string(site_title)?,
         "slide_title_kotlin": slide_title,
-        "slides": slides
+        "slides": slides,
+        "onboarding_settings": {
+            "button_x": button_x,
+            "button_y": button_y,
+            "button_width": button_width,
+            "button_text_size": button_text_size,
+            "button_radius": button_radius,
+            "button_style": onboarding_setting(onboarding_settings, "button_style", &["filled", "outline", "text"], "filled"),
+            "button_color": button_color,
+            "button_text_color": button_text_color,
+            "button_label": serde_json::to_string(button_label)?,
+            "finish_label": serde_json::to_string(finish_label)?,
+            "show_skip": if onboarding_settings.get("show_skip").and_then(Value::as_bool).unwrap_or(true) { "true" } else { "false" },
+            "background": background,
+            "primary_color": primary_color,
+            "secondary_color": secondary_color,
+            "use_cards": use_cards
+        }
     });
     let package_dir = format!("app/src/main/java/{}", package.replace('.', "/"));
     let strings_path = "app/src/main/res/values/strings.xml".to_owned();
@@ -2046,25 +2897,46 @@ async fn copy_customization_media(
     config: &Value,
     project: &FsPath,
 ) -> anyhow::Result<()> {
-    let source_dir = PathBuf::from("uploads")
-        .join(app_id)
-        .join("customization");
+    let source_dir = PathBuf::from("uploads").join(app_id).join("customization");
     let asset_dir = project.join("app/src/main/assets");
     tokio::fs::create_dir_all(&asset_dir).await?;
     let splash = config.get("splash").unwrap_or(&Value::Null);
     let splash_enabled = splash
         .get("image")
         .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || splash.get("type").and_then(Value::as_str) == Some("slideshow");
-    copy_customization_image(
-        &source_dir,
-        &asset_dir,
-        "splash.png",
-        splash_enabled,
-        "Upload a splash-screen image before building",
-    )
-    .await?;
+        .unwrap_or(false);
+    let splash_source = match splash
+        .get("image_source")
+        .and_then(Value::as_str)
+        .unwrap_or("upload")
+    {
+        "site-logo" => "site-logo.png",
+        "site-hero" => "site-hero.png",
+        "upload" => "splash.png",
+        _ => anyhow::bail!("unknown splash image source"),
+    };
+    if splash_enabled {
+        copy_customization_file(
+            &source_dir.join(splash_source),
+            &asset_dir.join("splash.png"),
+            "Choose a website image or upload a splash image before building",
+        )
+        .await?;
+    } else if tokio::fs::try_exists(asset_dir.join("splash.png")).await? {
+        tokio::fs::remove_file(asset_dir.join("splash.png")).await?;
+    }
+    for (filename, required) in [
+        (
+            "site-logo.png",
+            splash
+                .get("show_site_icon")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ),
+        ("site-hero.png", false),
+    ] {
+        copy_optional_customization_file(&source_dir, &asset_dir, filename, required).await?;
+    }
     for (index, slide) in config
         .get("onboarding")
         .and_then(Value::as_array)
@@ -2083,6 +2955,36 @@ async fn copy_customization_media(
         )
         .await?;
     }
+    Ok(())
+}
+
+async fn copy_optional_customization_file(
+    source_dir: &FsPath,
+    asset_dir: &FsPath,
+    filename: &str,
+    required: bool,
+) -> anyhow::Result<()> {
+    let source = source_dir.join(filename);
+    let destination = asset_dir.join(filename);
+    if tokio::fs::try_exists(&source).await? {
+        tokio::fs::copy(source, destination).await?;
+    } else if required {
+        anyhow::bail!("website icon is unavailable; fetch website defaults or upload an icon");
+    } else if tokio::fs::try_exists(&destination).await? {
+        tokio::fs::remove_file(destination).await?;
+    }
+    Ok(())
+}
+
+async fn copy_customization_file(
+    source: &FsPath,
+    destination: &FsPath,
+    missing_message: &str,
+) -> anyhow::Result<()> {
+    if !tokio::fs::try_exists(source).await? {
+        anyhow::bail!("{missing_message}");
+    }
+    tokio::fs::copy(source, destination).await?;
     Ok(())
 }
 
@@ -2152,6 +3054,97 @@ mod tests {
         assert!(!valid_package("com.4example.site"));
         assert!(!valid_package("com.example..site"));
         assert!(!valid_package("example"));
+    }
+
+    #[test]
+    fn website_metadata_parser_collects_branding_and_resolves_links() {
+        let url = reqwest::Url::parse("https://example.com/products").unwrap();
+        let metadata = parse_site_metadata(
+            r#"<html><head><title>Fallback title</title>
+            <meta property="og:title" content="A &amp; B">
+            <meta name="description" content="A useful &quot;description&quot;">
+            <meta property="og:image" content="/social.png">
+            <link rel="shortcut icon" href="/favicon-32.png"></head></html>"#,
+            &url,
+        );
+        assert_eq!(metadata.title, "A & B");
+        assert_eq!(metadata.description, "A useful \"description\"");
+        assert_eq!(
+            metadata.icon_urls.first().map(String::as_str),
+            Some("/favicon-32.png")
+        );
+        assert_eq!(metadata.hero_url.as_deref(), Some("/social.png"));
+    }
+
+    #[test]
+    fn metadata_fetch_rejects_non_public_addresses() {
+        for address in ["127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "fc00::1"] {
+            assert!(!is_public_ip(address.parse().unwrap()), "{address}");
+        }
+        assert!(is_public_ip("8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn duplicate_email_errors_are_recognized_without_exposing_database_details() {
+        assert!(is_duplicate_email_details(
+            Some("1062"),
+            "Duplicate entry 'user@example.com' for key 'users.email'"
+        ));
+        assert!(!is_duplicate_email_details(
+            Some("1062"),
+            "Duplicate entry 'id' for key 'users.PRIMARY'"
+        ));
+        assert!(!is_duplicate_email_details(
+            Some("1048"),
+            "email cannot be null"
+        ));
+    }
+
+    #[test]
+    fn customization_image_names_are_restricted_to_known_files() {
+        assert_eq!(customization_media_name("splash").unwrap(), "splash.png");
+        assert_eq!(customization_media_name("slide-4").unwrap(), "slide-4.png");
+        assert!(customization_media_name("slide-5").is_err());
+        assert!(customization_media_name("../secret").is_err());
+    }
+
+    #[tokio::test]
+    async fn verification_file_download_uses_exact_token_and_safe_filename() {
+        let filename = "alex-verify-0123456789abcdef0123456789abcdef.txt";
+        let response = verification_file_response(filename, "exact-token").unwrap();
+
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap(),
+            format!("attachment; filename=\"{filename}\"")
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE].to_str().unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL].to_str().unwrap(),
+            "no-store"
+        );
+        assert_eq!(
+            String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 1024)
+                    .await
+                    .unwrap()
+                    .to_vec()
+            )
+            .unwrap(),
+            "exact-token"
+        );
+        assert!(verification_file_response("../token.txt", "token").is_err());
+        assert!(
+            verification_file_response(
+                "alex-verify-0123456789abcdef0123456789abcdef.txt\";evil",
+                "token"
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -2257,7 +3250,34 @@ mod tests {
         let project = env::temp_dir().join(format!("alex-template-test-{}", Uuid::new_v4()));
         let config = json!({
             "splash": {"type":"lottie", "duration":9000},
-            "onboarding":[{"title":"A \"quoted\" slide","description":"First line\nsecond line"}]
+            "onboarding_settings":{
+                "button_placement":"top",
+                "button_alignment":"right",
+                "button_style":"outline",
+                "button_color_source":"custom",
+                "button_color":"#336699",
+                "button_text_color":"#FAFAFA",
+                "button_radius":4,
+                "button_label":"Next chapter",
+                "finish_label":"Let's go",
+                "show_skip":false,
+                "background":"#F0EFFF",
+                "primary_color":"#123456",
+                "secondary_color":"#ABCDEF",
+                "use_cards":false
+            },
+            "onboarding":[{
+                "title":"A \"quoted\" slide",
+                "description":"First line\nsecond line",
+                "image":true,
+                "layout":"mixed",
+                "image_fit":"contain",
+                "image_position":"bottom",
+                "text_alignment":"left",
+                "card_color":"#EEEFFF",
+                "card_radius":18,
+                "card_shadow":false
+            }]
         });
         render_android_project(
             &project,
@@ -2282,9 +3302,92 @@ mod tests {
         let manifest = tokio::fs::read_to_string(project.join("app/src/main/AndroidManifest.xml"))
             .await
             .unwrap();
-        assert!(splash.contains("splashType == \"lottie\""));
-        assert!(onboarding.contains(r#"Pair("A \"quoted\" slide", "First line\nsecond line")"#));
+        assert!(splash.contains("\"lottie\" -> setContentView"));
+        assert!(onboarding.contains(r#""A \"quoted\" slide""#));
+        assert!(onboarding.contains(r#""First line\nsecond line""#));
+        assert!(onboarding.contains(r#""slide-0.png""#));
+        assert!(onboarding.contains(r#""mixed""#));
+        assert!(onboarding.contains(r#""contain""#));
+        assert!(onboarding.contains(r#""bottom""#));
+        assert!(onboarding.contains(r#""left""#));
+        assert!(onboarding.contains("private val buttonX = 50"));
+        assert!(onboarding.contains("private val buttonY = 14"));
+        assert!(onboarding.contains("private val buttonWidth = 66"));
+        assert!(onboarding.contains("private val buttonTextSize = 14"));
+        assert!(onboarding.contains("private val buttonRadius = 4"));
+        assert!(onboarding.contains("private val buttonStyle = \"outline\""));
+        assert!(onboarding.contains("private val buttonColor = Color.parseColor(\"#336699\")"));
+        assert!(onboarding.contains("private val buttonTextColor = Color.parseColor(\"#FAFAFA\")"));
+        assert!(onboarding.contains("private val useCards = false"));
+        assert!(onboarding.contains("private val primaryColor = Color.parseColor(\"#123456\")"));
+        assert!(onboarding.contains("private val secondaryColor = Color.parseColor(\"#ABCDEF\")"));
+        assert!(onboarding.contains("button.elevation = 0f"));
+        assert!(onboarding.contains("if (useCards) GradientDrawable()"));
+        assert!(onboarding.contains("private val buttonLabel = \"Next chapter\""));
+        assert!(onboarding.contains("private val finishLabel = \"Let's go\""));
+        assert!(onboarding.contains("private val showSkip = false"));
+        assert!(onboarding.contains("Color.parseColor(\"#F0EFFF\")"));
+        assert!(onboarding.contains("\"#EEEFFF\""));
+        assert!(onboarding.contains("cornerRadius = dp(slide.cardRadius).toFloat()"));
+        assert!(onboarding.contains("private fun applyButtonPosition()"));
+        assert!(onboarding.contains("ImageView.ScaleType.FIT_CENTER"));
+        assert!(onboarding.contains("\"bottom\" -> height - scaledHeight"));
         assert!(manifest.contains("usesCleartextTraffic=\"false\""));
+        tokio::fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn android_templates_use_fetched_branding_and_custom_layout_values() {
+        let project = env::temp_dir().join(format!("alex-branding-test-{}", Uuid::new_v4()));
+        let config = json!({
+            "splash":{
+                "type":"slideshow",
+                "duration":2600,
+                "image":true,
+                "image_source":"site-logo",
+                "show_site_icon":true,
+                "show_text":true
+            },
+            "site_metadata":{
+                "title":"Example Site",
+                "description":"A polished website description."
+            },
+            "onboarding":[],
+            "onboarding_settings":{
+                "button_x":27,
+                "button_y":64,
+                "button_width":78,
+                "button_text_size":18
+            }
+        });
+        render_android_project(
+            &project,
+            "Example",
+            "com.example.site",
+            "https://example.com/",
+            config,
+        )
+        .await
+        .expect("site branding should render into Android templates");
+
+        let splash = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/site/SplashActivity.kt"),
+        )
+        .await
+        .unwrap();
+        let onboarding = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/site/OnboardingActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(splash.contains("ImageView.ScaleType.FIT_CENTER"));
+        assert!(splash.contains("assets.open(\"site-logo.png\")"));
+        assert!(splash.contains("\"Example Site\""));
+        assert!(onboarding.contains("private val buttonX = 27"));
+        assert!(onboarding.contains("private val buttonY = 64"));
+        assert!(onboarding.contains("private val buttonWidth = 78"));
+        assert!(onboarding.contains("private val buttonTextSize = 18"));
+        assert!(onboarding.contains("\"A polished website description.\""));
         tokio::fs::remove_dir_all(project).await.unwrap();
     }
 }
