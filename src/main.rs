@@ -25,6 +25,7 @@ use std::{
     collections::HashMap,
     convert::Infallible,
     env,
+    io::IsTerminal,
     net::SocketAddr,
     path::{Path as FsPath, PathBuf},
     process::Stdio,
@@ -81,6 +82,85 @@ enum CommandLine {
     },
 }
 
+fn print_cli_banner() {
+    let color = std::io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none();
+    println!();
+    for row in alex_logo_grid() {
+        for cell in row {
+            match (cell, color) {
+                (2, true) => print!("\x1b[38;2;139;130;255m██\x1b[0m"),
+                (1, true) => print!("\x1b[38;2;47;39;139m░░\x1b[0m"),
+                (2, false) => print!("##"),
+                (1, false) => print!("::"),
+                (_, _) => print!("  "),
+            }
+        }
+        println!();
+    }
+    if color {
+        println!("\x1b[1;38;2;91;77;255m  WEBSITE  ->  ANDROID  BUILDER\x1b[0m");
+        println!("\x1b[38;2;119;119;139m  Save your build. Ship with confidence.\x1b[0m");
+    } else {
+        println!("  WEBSITE  ->  ANDROID  BUILDER");
+        println!("  Save your build. Ship with confidence.");
+    }
+    println!();
+}
+
+fn alex_logo_grid() -> Vec<Vec<u8>> {
+    const LETTERS: [[&str; 5]; 5] = [
+        ["  #  ", " # # ", "#####", "#   #", "#   #"],
+        ["     ", "     ", "#####", "     ", "     "],
+        ["#    ", "#    ", "#    ", "#    ", "#####"],
+        ["#####", "#    ", "#### ", "#    ", "#####"],
+        ["#   #", " # # ", "  #  ", " # # ", "#   #"],
+    ];
+    let gap = 2;
+    let width = LETTERS.len() * 5 + (LETTERS.len() - 1) * gap + 2;
+    let mut grid = vec![vec![0; width]; 7];
+
+    for (letter_index, letter) in LETTERS.iter().enumerate() {
+        let offset = letter_index * (5 + gap);
+        for (y, line) in letter.iter().enumerate() {
+            for (x, pixel) in line.bytes().enumerate() {
+                if pixel == b'#' {
+                    for depth in 1..=2 {
+                        grid[y + depth][offset + x + depth] = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    for (letter_index, letter) in LETTERS.iter().enumerate() {
+        let offset = letter_index * (5 + gap);
+        for (y, line) in letter.iter().enumerate() {
+            for (x, pixel) in line.bytes().enumerate() {
+                if pixel == b'#' {
+                    grid[y][offset + x] = 2;
+                }
+            }
+        }
+    }
+    grid
+}
+
+fn cli_verification_instructions(
+    app_id: &str,
+    app_url: &str,
+    filename: &str,
+    token: &str,
+) -> anyhow::Result<String> {
+    let verify_url = reqwest::Url::parse(app_url)?.join(&format!("/{filename}"))?;
+    Ok(format!(
+        "Created app {app_id}.\n\
+         Place this file at {verify_url}\n\
+         Filename: {filename}\n\
+         Exact file content: {token}\n\
+         The file must contain only the token, with no trailing newline."
+    ))
+}
+
 #[derive(Clone)]
 struct AppState {
     db: MySqlPool,
@@ -103,7 +183,10 @@ impl IntoResponse for ApiError {
         let detail = self.0.to_string();
         let (status, message) = if self.0.downcast_ref::<sqlx::Error>().is_some() {
             eprintln!("request failed: {:#}", self.0);
-            (StatusCode::INTERNAL_SERVER_ERROR, "internal server error".to_owned())
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal server error".to_owned(),
+            )
         } else if detail == "authentication required"
             || detail == "session expired; please log in again"
             || detail == "invalid email or password"
@@ -163,13 +246,24 @@ struct AppRecord {
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
     let cli = Cli::parse();
+    print_cli_banner();
     let (state, _) = make_state().await?;
     match cli.command.unwrap_or(CommandLine::Serve) {
         CommandLine::Serve => serve(state).await,
         CommandLine::Init { url, name, package } => {
             let user_id = cli_user(&state.db).await?;
             let id = create_app(&state.db, &user_id, NewApp { name, package, url }).await?;
-            println!("Created app {id}. Add its ownership file before building.");
+            let row = sqlx::query("SELECT url,verify_file,verify_token FROM apps WHERE id=?")
+                .bind(&id)
+                .fetch_one(&state.db)
+                .await?;
+            let app_url: String = row.try_get("url")?;
+            let verify_file: String = row.try_get("verify_file")?;
+            let verify_token: String = row.try_get("verify_token")?;
+            println!(
+                "{}",
+                cli_verification_instructions(&id, &app_url, &verify_file, &verify_token)?
+            );
             Ok(())
         }
         CommandLine::Verify { app_id } => {
@@ -271,6 +365,9 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
 }
 
 async fn page(uri: axum::http::Uri) -> Response {
+    if uri.path().starts_with("/api/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let requested = uri.path().trim_start_matches('/');
     let filename = if requested.is_empty() {
         "index.html"
@@ -396,7 +493,8 @@ async fn create_session_response(db: &MySqlPool, user_id: &str) -> ApiResult<Res
     } else {
         ""
     };
-    let cookie = format!("alex_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000{secure}");
+    let cookie =
+        format!("alex_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000{secure}");
     response
         .headers_mut()
         .insert(header::SET_COOKIE, HeaderValue::from_str(&cookie)?);
@@ -638,7 +736,7 @@ async fn check_verification(state: &AppState, id: &str) -> anyhow::Result<bool> 
     let token: String = row.try_get("verify_token")?;
     let file: String = row.try_get("verify_file")?;
     let base = reqwest::Url::parse(&url)?;
-    let target = base.join(&file)?;
+    let target = base.join(&format!("/{file}"))?;
     let verified = match state.http.get(target).send().await {
         Ok(mut response) if response.status().is_success() => {
             let mut body = Vec::new();
@@ -801,11 +899,23 @@ async fn start_build(
                 &build_id_clone,
                 &format!("Build failed: {error:#}"),
             );
-            let _ = sqlx::query("UPDATE builds SET status='failed',error=? WHERE id=?")
-                .bind(format!("{error:#}"))
-                .bind(&build_id_clone)
-                .execute(&build_state.db)
-                .await;
+            if let Err(update_error) =
+                sqlx::query("UPDATE builds SET status='failed',error=? WHERE id=?")
+                    .bind(format!("{error:#}"))
+                    .bind(&build_id_clone)
+                    .execute(&build_state.db)
+                    .await
+            {
+                eprintln!(
+                    "could not persist failed build {}: {update_error}",
+                    build_id_clone
+                );
+                emit(
+                    &build_state,
+                    &build_id_clone,
+                    "Could not save failure status to the database.",
+                );
+            }
         }
     });
     Ok(Json(json!({"build_id":build_id})))
@@ -907,9 +1017,15 @@ async fn execute_build(state: &AppState, app_id: &str, build_id: &str) -> anyhow
         Some(&project),
     )
     .await
-    .context("Gradle wrapper generation failed; install Gradle and Android SDK platform/build-tools 34")?;
+    .context(
+        "Gradle wrapper generation failed; install Gradle and Android SDK platform/build-tools 34",
+    )?;
     emit(state, build_id, "Running Gradle release build...");
-    let wrapper = if cfg!(windows) { "gradlew.bat" } else { "./gradlew" };
+    let wrapper = if cfg!(windows) {
+        "gradlew.bat"
+    } else {
+        "./gradlew"
+    };
     run_command(
         state,
         build_id,
@@ -1020,21 +1136,23 @@ async fn run_command(
     let id_out = build_id.to_owned();
     let out_task = tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        while let Some(line) = lines.next_line().await? {
             emit(&state_out, &id_out, &line);
         }
+        Ok::<(), std::io::Error>(())
     });
     let state_err = state.clone();
     let id_err = build_id.to_owned();
     let err_task = tokio::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        while let Some(line) = lines.next_line().await? {
             emit(&state_err, &id_err, &line);
         }
+        Ok::<(), std::io::Error>(())
     });
     let status = child.wait().await?;
-    out_task.await?;
-    err_task.await?;
+    out_task.await??;
+    err_task.await??;
     if !status.success() {
         anyhow::bail!("{program} exited with status {status}");
     }
@@ -1056,6 +1174,7 @@ fn emit(state: &AppState, build_id: &str, text: &str) {
         log.push(text.to_owned());
     }
     drop(logs);
+    println!("  [{build_id}] {text}");
     let _ = state
         .build_events
         .send(json!({"build_id":build_id,"message":text}).to_string());
@@ -1264,12 +1383,15 @@ async fn render_android_project(
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&apos;");
+    let cleartext = reqwest::Url::parse(url)?.scheme() == "http";
+    let cleartext_traffic = if cleartext { "true" } else { "false" };
     let context = json!({
         "app_name": name,
         "app_name_kotlin": serde_json::to_string(name)?,
         "app_name_xml": xml_name,
         "package": package,
         "url_kotlin": serde_json::to_string(url)?,
+        "cleartext": cleartext_traffic,
         "duration": duration,
         "splash_type": splash_type,
         "slide_title_kotlin": slide_title,
@@ -1343,6 +1465,74 @@ mod tests {
         assert!(!valid_package("com.4example.site"));
         assert!(!valid_package("com.example..site"));
         assert!(!valid_package("example"));
+    }
+
+    #[test]
+    fn cli_init_instructions_include_exact_root_verification_file() {
+        let instructions = cli_verification_instructions(
+            "app-id",
+            "https://example.com/nested/page",
+            "alex-verify-token.txt",
+            "token",
+        )
+        .unwrap();
+
+        assert!(instructions.contains("Created app app-id."));
+        assert!(
+            instructions.contains("Place this file at https://example.com/alex-verify-token.txt")
+        );
+        assert!(instructions.contains("Filename: alex-verify-token.txt"));
+        assert!(instructions.contains("Exact file content: token"));
+        assert!(instructions.contains("with no trailing newline."));
+    }
+
+    #[test]
+    fn cli_logo_has_a_block_face_and_three_dimensional_extrusion() {
+        let logo = alex_logo_grid();
+
+        assert_eq!(logo.len(), 7);
+        assert!(logo.iter().flatten().any(|pixel| *pixel == 1));
+        assert!(logo.iter().flatten().any(|pixel| *pixel == 2));
+        assert_eq!(logo[0][2], 2);
+        assert_eq!(logo[0][14], 2);
+        assert_eq!(logo[0][21], 2);
+        assert_eq!(logo[0][28], 2);
+    }
+
+    #[tokio::test]
+    async fn android_templates_render_escaped_app_data() {
+        let project = env::temp_dir().join(format!("alex-template-test-{}", Uuid::new_v4()));
+        let config = json!({
+            "splash": {"type":"lottie", "duration":9000},
+            "onboarding":[{"title":"A \"quoted\" slide","description":"First line\nsecond line"}]
+        });
+        render_android_project(
+            &project,
+            "A \"LEX\"",
+            "com.example.site",
+            "https://example.com/",
+            config,
+        )
+        .await
+        .expect("Android templates should render");
+
+        let splash = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/site/SplashActivity.kt"),
+        )
+        .await
+        .unwrap();
+        let onboarding = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/site/OnboardingActivity.kt"),
+        )
+        .await
+        .unwrap();
+        let manifest = tokio::fs::read_to_string(project.join("app/src/main/AndroidManifest.xml"))
+            .await
+            .unwrap();
+        assert!(splash.contains("splashType == \"lottie\""));
+        assert!(onboarding.contains(r#"Pair("A \"quoted\" slide", "First line\nsecond line")"#));
+        assert!(manifest.contains("usesCleartextTraffic=\"false\""));
+        tokio::fs::remove_dir_all(project).await.unwrap();
     }
 }
 

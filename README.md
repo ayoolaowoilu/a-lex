@@ -1,64 +1,113 @@
 # A-LEX
 
-A-LEX is a Rust CLI and embedded web dashboard for preparing, signing, and distributing Android WebView apps for websites you control.
+A-LEX turns websites you control into signed Android WebView apps. Use the embedded website dashboard to save app settings under your account, or use the `alex` command-line interface (CLI). Both workflows use the same MySQL database and Android build pipeline.
 
 ## Requirements
 
-- Rust (stable) and Cargo: install using [rustup](https://rustup.rs/).
+- Rust stable and Cargo ([install with rustup](https://rustup.rs/)).
 - MySQL 8 or compatible server.
-- Android build environment for APK builds: JDK 17, Android SDK platform 34, build-tools 34.0.0, and Gradle on `PATH`.
-- `keytool` from the JDK. Optional `apksigner` is used for an additional signature check when Android SDK paths are configured.
+- For APK builds: JDK 17, Gradle on `PATH`, and Android SDK platform 34 with build-tools 34.0.0.
+- `keytool` from the JDK. `apksigner` is used for an additional signature check when available.
 
-## Setup
+You can run the dashboard and manage app settings without Android build tools. Android tools are only required when you build an APK.
 
-1. Create a database and a MySQL user with access to it:
+## First-time setup
+
+1. Create a MySQL database:
 
    ```sql
    CREATE DATABASE alex CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
 
-2. Copy `.env.example` to `.env` and set `DATABASE_URL` for your MySQL server.
-3. Install Android SDK packages if you will build APKs:
+   Configure a MySQL user with permission to create and modify tables in this database. A-LEX creates its tables automatically at startup.
+
+2. Copy `.env.example` to `.env` and set `DATABASE_URL` to your MySQL connection string. For example:
+
+   ```dotenv
+   DATABASE_URL=mysql://alex_user:your_password@localhost/alex
+   ALEX_LISTEN=127.0.0.1:8080
+   ALEX_PUBLIC_URL=http://127.0.0.1:8080
+   ALEX_COOKIE_SECURE=false
+   ```
+
+   Keep `.env` private; do not commit database credentials. Set `ALEX_PUBLIC_URL` to the URL users can reach if you want generated QR codes to work outside your computer.
+
+3. If you plan to build APKs, install the Android SDK packages:
 
    ```sh
    sdkmanager "platforms;android-34" "build-tools;34.0.0"
    ```
 
-4. Start the dashboard:
+   Install JDK 17 and Gradle, and ensure `java`, `keytool`, and `gradle` are on `PATH`. Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` to your Android SDK directory.
+
+## Use the website
+
+1. Start A-LEX from the repository directory:
 
    ```sh
    cargo run
-   # or: cargo run -- serve
    ```
 
-   The dashboard listens at <http://127.0.0.1:8080>. Set `ALEX_LISTEN` to change the bind address and `ALEX_PUBLIC_URL` to configure the absolute URL encoded in download QR codes.
+   This is the same as `cargo run -- serve`. The dashboard uses `ALEX_LISTEN` (default `127.0.0.1:8080`).
 
-## CLI
+2. Open <http://127.0.0.1:8080>, choose **Get started**, and register with your email and a password of at least 10 characters. Log in on later visits to get back to your saved apps.
 
-```text
-alex serve
-alex init --url https://example.com --name "Example" --package com.example.site
-alex verify --app-id <id>
-alex build --app-id <id>
-alex icon --app-id <id> --src logo.png
+3. From **My Apps**, select **New app**. Enter the app name, website URL, and an Android package ID such as `com.example.mysite`.
+
+4. Open the app’s **Verification** tab. Create the named text file with the exact displayed token as its only content, then publish it at the displayed URL. The file must be publicly reachable and have no extra whitespace or trailing newline. Select **Check now**.
+
+5. Customize the app in its tabs:
+   - **Overview**: edit its name, website URL, and package ID.
+   - **Icon**: upload a PNG or JPEG launcher icon.
+   - **Splash**: choose a splash style and duration, then save.
+   - **Onboarding**: add, edit, reorder, or remove up to five slides, then save.
+   - **Notifications**: upload the Firebase `google-services.json` for the app’s package.
+
+   App details and supported configuration are saved in MySQL under your account. Sign in again later to continue editing or building.
+
+6. Open **Build**, select **Build APK**, and follow the live build output. When it succeeds, download the APK. The dashboard also shows the download QR code. Select **Rebuild** from My Apps whenever you want another build from the saved configuration.
+
+The **Product tour** link shows the GIF walkthrough. **Settings** shows the signed-in account and provides a logout action.
+
+## Use the CLI
+
+Run commands from the repository directory with `cargo run --`. For example:
+
+```sh
+cargo run -- --help
+cargo run -- serve
+cargo run -- init --url "https://example.com" --name "Example" --package com.example.site
+# Use the app ID printed by init in the commands below:
+cargo run -- verify --app-id APP_ID
+cargo run -- icon --app-id APP_ID --src "logo.png"
+cargo run -- build --app-id APP_ID
 ```
 
-CLI-created apps belong to a local automation account (`alex-cli@localhost` by default). Set `ALEX_CLI_EMAIL` to choose another account. Register a dashboard account before using the web interface to create user-owned apps.
+`init` prints the new app ID and the exact verification URL, filename, and token to publish. After publishing the file, run `verify` and then `build`. The icon command accepts a source image and resizes it for Android launcher icons. Build progress is printed in the terminal. The CLI opens with a colored, 3D block-letter A-LEX logo when connected to a terminal, and uses an ASCII version when output is redirected.
 
-## Ownership verification
+To use the CLI with apps visible in your website dashboard, first register on the website, then set `ALEX_CLI_EMAIL` in `.env` to that same account email before running CLI commands that create apps:
 
-When an app is created, A-LEX generates a random token and stores the token and filename in MySQL. Put a plain-text file named `alex-verify-<token>.txt` at the root of the app's website, with the exact token as its contents. Use the Verification tab to copy the values and check the URL. The server re-checks ownership before every build; a missing file or mismatched content blocks the build and marks ownership unverified.
+```dotenv
+ALEX_CLI_EMAIL=you@example.com
+```
 
-## Android builds and signing
+If you leave `ALEX_CLI_EMAIL` unset, CLI-created apps are assigned to a separate local automation account (`alex-cli@localhost`). You can continue to verify and build those apps with the CLI, but they will not appear under your website account.
 
-Builds generate the Android project in `projects/<package>/`, keep one signing keystore in `keystores/`, and save successful APK and QR assets in `builds/`. The keystore is reused across builds. Back up `keystores/` securely: losing a signing key prevents publishing updates under the same Android identity. This initial release uses a development keystore password (`alex2026`); configure production key management and secrets before distributing apps publicly.
+To run a built executable instead, use `cargo build --release`, then run `target/release/alex` (Linux/macOS) or `target\\release\\alex.exe` (Windows) with the same subcommands. The `.env` file and MySQL database are still required.
 
-Build output is streamed to the dashboard with Server-Sent Events. APK generation needs working JDK, Gradle, and Android SDK installations. If any command is missing, its output is available in the server logs and the build is marked failed.
+## Verification, builds, and saved files
+
+Each app has a generated `alex-verify-<token>.txt` ownership file. A-LEX requests that file from the app website and compares its response body to the exact token. Ownership is checked again immediately before every build. If the file is removed or changed, the app is marked unverified and the build is blocked until verification succeeds again.
+
+Generated Android projects are written to `projects/<package>/`. Uploaded icons and Firebase configuration are stored under `uploads/`, signed APKs and QR images under `builds/`, and reusable signing keystores under `keystores/`. Back up `keystores/` securely: losing a key prevents publishing updates under the same Android identity. This initial version uses the development keystore password `alex2026`; replace the development signing-key policy and protect secrets before distributing apps publicly.
+
+Dashboard build output is streamed live using Server-Sent Events. Firebase Android configuration is checked against the app’s package and included in the generated project. Sending push notifications from the A-LEX server is not enabled; that requires Firebase service-account credentials.
 
 ## Troubleshooting
 
-- **MySQL connection fails:** check that MySQL is running, the database exists, and `DATABASE_URL` credentials are correct.
-- **Dashboard port is occupied:** set `ALEX_LISTEN=127.0.0.1:8081` (or another available address).
-- **Ownership check fails:** confirm the filename is at the website root, the response is public plain text, and the response body contains the token exactly.
-- **Gradle / SDK build fails:** install JDK 17, Gradle, `platforms;android-34`, and `build-tools;34.0.0`; confirm `ANDROID_HOME` or `ANDROID_SDK_ROOT` is configured.
-- **Production deployment:** terminate TLS at a trusted reverse proxy, set `ALEX_COOKIE_SECURE=true`, restrict access to generated files and keystores, and replace the development signing-key policy before distributing apps publicly.
+- **MySQL connection fails:** ensure the server is running, the database exists, and `DATABASE_URL` credentials are correct.
+- **Dashboard port is occupied:** set `ALEX_LISTEN=127.0.0.1:8081` in `.env` and open that address.
+- **Verification fails:** check that the filename is at the website root, the URL is publicly accessible, and the response body contains only the exact token.
+- **Gradle or SDK build fails:** install JDK 17, Gradle, Android platform 34, and build-tools 34.0.0; check `PATH` and `ANDROID_HOME` or `ANDROID_SDK_ROOT`.
+- **QR code does not work on another device:** set `ALEX_PUBLIC_URL` to an address reachable from that device. `127.0.0.1` refers to the device itself, not the computer running A-LEX.
+- **Production deployment:** use HTTPS behind a trusted reverse proxy, set `ALEX_COOKIE_SECURE=true`, and restrict access to generated files and keystores.

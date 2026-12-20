@@ -8,10 +8,23 @@ import android.webkit.WebViewClient
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.webkit.JavascriptInterface
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private val website = {{ url_kotlin }}
+    private var offlineScreen = false
+    private val connectivityManager by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            if (offlineScreen) runOnUiThread { loadWebsite() }
+        }
+
+        override fun onLost(network: android.net.Network) {
+            if (!isOnline()) runOnUiThread { showOffline() }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -19,24 +32,46 @@ class MainActivity : Activity() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.webViewClient = WebViewClient()
+        webView.addJavascriptInterface(ReloadBridge(), "Android")
         setContentView(webView)
         loadWebsite()
     }
 
+    override fun onStart() {
+        super.onStart()
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        connectivityManager.registerNetworkCallback(request, networkCallback)
+    }
+
+    override fun onStop() {
+        connectivityManager.unregisterNetworkCallback(networkCallback)
+        super.onStop()
+    }
+
     private fun loadWebsite() {
-        if (isOnline()) webView.loadUrl(website) else {
-            webView.loadData(
-                "<html><meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;text-align:center;padding:20vh 8vw;color:#333'><h2>You're offline</h2><p>Connect to the internet and try again.</p><button onclick='location.reload()'>Try again</button></body></html>",
-                "text/html", "UTF-8"
-            )
-        }
+        if (isOnline()) { offlineScreen = false; webView.loadUrl(website) } else showOffline()
+    }
+
+    private fun showOffline() {
+        offlineScreen = true
+        webView.loadDataWithBaseURL(
+            "file:///android_asset/",
+            "<html><meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;text-align:center;padding:20vh 8vw;color:#333'><h2>You're offline</h2><p>Connect to the internet and try again.</p><button onclick='Android.reloadWebsite()'>Try again</button></body></html>",
+            "text/html", "UTF-8", null
+        )
     }
 
     private fun isOnline(): Boolean {
-        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        val network = connectivityManager.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    inner class ReloadBridge {
+        @JavascriptInterface
+        fun reloadWebsite() { runOnUiThread { loadWebsite() } }
     }
 
     @Deprecated("Deprecated in Android API")
