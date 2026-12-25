@@ -122,6 +122,7 @@ async fn forward_api(
     let mut url = state.origin.join("api/")?;
     url.path_segments_mut()
         .map_err(|_| anyhow::anyhow!("configured API origin cannot be used as a URL base"))?
+        .pop_if_empty()
         .extend(path.split('/'));
     url.set_query(uri.query());
     let mut request = state.client.request(method, url);
@@ -199,12 +200,21 @@ mod tests {
 
     #[tokio::test]
     async fn api_proxy_preserves_request_and_makes_session_cookie_local() {
-        async fn echo_request(method: Method, headers: HeaderMap, body: Bytes) -> Response {
+        async fn echo_request(
+            uri: Uri,
+            method: Method,
+            headers: HeaderMap,
+            body: Bytes,
+        ) -> Response {
             let cookie = headers
                 .get(header::COOKIE)
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or_default();
-            let echoed = format!("{method}|{cookie}|{}", String::from_utf8_lossy(&body));
+            let echoed = format!(
+                "{}|{method}|{cookie}|{}",
+                uri.path(),
+                String::from_utf8_lossy(&body)
+            );
             let mut response = (StatusCode::CREATED, echoed).into_response();
             response.headers_mut().insert(
                 header::SET_COOKIE,
@@ -254,7 +264,7 @@ mod tests {
         let response_body = to_bytes(response.into_body(), 1024).await.unwrap();
         assert_eq!(
             String::from_utf8(response_body.to_vec()).unwrap(),
-            "PATCH|alex_session=browser|payload"
+            "/api/apps|PATCH|alex_session=browser|payload"
         );
         server.abort();
     }

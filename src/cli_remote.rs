@@ -28,6 +28,7 @@ impl RemoteCli {
         let mut url = self.base_url.join("api/")?;
         url.path_segments_mut()
             .map_err(|_| anyhow!("the configured API origin cannot be used as an API base URL"))?
+            .pop_if_empty()
             .extend(path.split('/'));
         Ok(url)
     }
@@ -511,6 +512,21 @@ mod tests {
         assert!(parse_server_url("http://localhost:8080").is_ok());
         assert!(parse_server_url("http://alex.example.com").is_err());
         assert!(parse_server_url("https://alex.example.com/path").is_err());
+    }
+
+    #[test]
+    fn api_endpoints_do_not_include_an_empty_path_segment() {
+        let client =
+            RemoteCli::new(parse_server_url("https://alex.example.com").unwrap(), None).unwrap();
+
+        assert_eq!(
+            client.endpoint("login").unwrap().as_str(),
+            "https://alex.example.com/api/login"
+        );
+        assert_eq!(
+            client.endpoint("apps/example-id").unwrap().as_str(),
+            "https://alex.example.com/api/apps/example-id"
+        );
     }
 
     #[test]
