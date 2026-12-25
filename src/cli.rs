@@ -1,0 +1,118 @@
+use super::*;
+
+#[derive(Parser)]
+#[command(
+    name = "alex",
+    version,
+    about = "Turn websites into signed Android apps"
+)]
+pub(super) struct Cli {
+    #[command(subcommand)]
+    pub(super) command: Option<CommandLine>,
+}
+
+#[derive(Subcommand)]
+pub(super) enum CommandLine {
+    Serve,
+    Init {
+        #[arg(long)]
+        url: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        package: String,
+    },
+    Verify {
+        #[arg(long)]
+        app_id: String,
+    },
+    Build {
+        #[arg(long)]
+        app_id: String,
+    },
+    Icon {
+        #[arg(long)]
+        app_id: String,
+        #[arg(long)]
+        src: PathBuf,
+    },
+}
+
+pub(super) fn print_cli_banner() {
+    let color = std::io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none();
+    println!();
+    for row in alex_logo_grid() {
+        for cell in row {
+            match (cell, color) {
+                (2, true) => print!("\x1b[38;2;139;130;255m██\x1b[0m"),
+                (1, true) => print!("\x1b[38;2;47;39;139m░░\x1b[0m"),
+                (2, false) => print!("##"),
+                (1, false) => print!("::"),
+                (_, _) => print!("  "),
+            }
+        }
+        println!();
+    }
+    if color {
+        println!("\x1b[1;38;2;91;77;255m  WEBSITE  ->  ANDROID  BUILDER\x1b[0m");
+        println!("\x1b[38;2;119;119;139m  Save your build. Ship with confidence.\x1b[0m");
+    } else {
+        println!("  WEBSITE  ->  ANDROID  BUILDER");
+        println!("  Save your build. Ship with confidence.");
+    }
+    println!();
+}
+
+pub(super) fn alex_logo_grid() -> Vec<Vec<u8>> {
+    const LETTERS: [[&str; 5]; 5] = [
+        ["  #  ", " # # ", "#####", "#   #", "#   #"],
+        ["     ", "     ", "#####", "     ", "     "],
+        ["#    ", "#    ", "#    ", "#    ", "#####"],
+        ["#####", "#    ", "#### ", "#    ", "#####"],
+        ["#   #", " # # ", "  #  ", " # # ", "#   #"],
+    ];
+    let gap = 2;
+    let width = LETTERS.len() * 5 + (LETTERS.len() - 1) * gap + 2;
+    let mut grid = vec![vec![0; width]; 7];
+
+    for (letter_index, letter) in LETTERS.iter().enumerate() {
+        let offset = letter_index * (5 + gap);
+        for (y, line) in letter.iter().enumerate() {
+            for (x, pixel) in line.bytes().enumerate() {
+                if pixel == b'#' {
+                    for depth in 1..=2 {
+                        grid[y + depth][offset + x + depth] = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    for (letter_index, letter) in LETTERS.iter().enumerate() {
+        let offset = letter_index * (5 + gap);
+        for (y, line) in letter.iter().enumerate() {
+            for (x, pixel) in line.bytes().enumerate() {
+                if pixel == b'#' {
+                    grid[y][offset + x] = 2;
+                }
+            }
+        }
+    }
+    grid
+}
+
+pub(super) fn cli_verification_instructions(
+    app_id: &str,
+    app_url: &str,
+    filename: &str,
+    token: &str,
+) -> anyhow::Result<String> {
+    let verify_url = reqwest::Url::parse(app_url)?.join(&format!("/{filename}"))?;
+    Ok(format!(
+        "Created app {app_id}.\n\
+         Place this file at {verify_url}\n\
+         Filename: {filename}\n\
+         Exact file content: {token}\n\
+         The file must contain only the token, with no trailing newline."
+    ))
+}

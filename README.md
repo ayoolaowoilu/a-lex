@@ -50,6 +50,34 @@ You can use a solid-color splash by turning off the background image. The splash
 
 The button settings apply to the onboarding slides, not the splash screen.
 
-## CLI note
+## Use the CLI without the dashboard
 
-The CLI is an administrator tool that connects directly to the A-LEX MySQL database; it is not a website-login client and does not connect to a hosted A-LEX URL. Website users should sign in to manage apps and download APKs. Do not expose your database publicly to make the CLI available.
+See the available commands and options:
+
+```sh
+alex --help
+alex build --help
+```
+
+The build command is `alex build --app-id <APP_ID>`—`--build` is not a supported flag.
+
+The CLI connects directly to MySQL, so run app commands in the A-LEX server environment. With the supplied Docker Compose setup:
+
+```sh
+docker compose exec alex ./target/release/alex init --url "https://example.com" --name "Example" --package com.example.site
+```
+
+`init` prints the new app ID and the ownership-verification file name, URL, and exact contents. Put that file unchanged in the root of the website, then use the printed app ID:
+
+```sh
+docker compose exec alex ./target/release/alex verify --app-id "<APP_ID>"
+docker compose exec alex ./target/release/alex build --app-id "<APP_ID>"
+```
+
+To set a launcher icon, make the image available inside the server environment and run:
+
+```sh
+docker compose exec alex ./target/release/alex icon --app-id "<APP_ID>" --src "/path/to/icon.png"
+```
+
+Set `ALEX_CLI_EMAIL` in the server environment to an existing website account’s email if you want CLI-created apps to appear under that account. Otherwise, the CLI uses a separate default account. The CLI is not a website-login client; do not expose MySQL publicly to run it from a personal computer.
