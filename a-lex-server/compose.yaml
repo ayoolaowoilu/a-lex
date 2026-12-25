@@ -16,10 +16,12 @@ services:
       retries: 12
 
   alex:
-    build: .
+    build:
+      context: ..
+      dockerfile: a-lex-server/Dockerfile
     restart: unless-stopped
     env_file:
-      - .env
+      - ../.env
     environment:
       ALEX_LISTEN: 0.0.0.0:8080
       ALEX_IMAGE_STORAGE: ${ALEX_IMAGE_STORAGE:-mysql}
@@ -27,9 +29,6 @@ services:
       - "127.0.0.1:${ALEX_PORT:-8080}:8080"
     volumes:
       - alex_uploads:/app/uploads
-      - alex_projects:/app/projects
-      - alex_builds:/app/builds
-      - alex_keystores:/app/keystores
     depends_on:
       db:
         condition: service_healthy
@@ -37,6 +36,3 @@ services:
 volumes:
   alex_mysql:
   alex_uploads:
-  alex_projects:
-  alex_builds:
-  alex_keystores:

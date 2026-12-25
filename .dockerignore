@@ -1,6 +1,7 @@
 .env
 .git
 target
+a-lex-server/target
 builds
 uploads
 projects

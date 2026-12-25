@@ -16,6 +16,12 @@ irm https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.ps
 
 The installers download the latest published release and verify its checksum. Rust and Cargo are not needed.
 
+The release workflow builds the three CLI binaries when code is pushed to
+`main`. To publish downloadable release assets for the installers, update the
+version in `Cargo.toml`, create a matching `v` tag (for example `v0.1.1`), and
+push that tag. GitHub Actions attaches the binaries and `SHA256SUMS.txt` to the
+release.
+
 ## Use A-LEX
 
 1. Open your A-LEX website, choose **Get started**, and create an account. Sign in to return to your saved apps later.
@@ -28,9 +34,9 @@ The installers download the latest published release and verify its checksum. Ru
    - **Onboarding**: create up to five welcome slides and [customize the Continue button](#customize-the-continue-button).
    - **Notifications**: add the Firebase configuration file for your app if you use Firebase.
    - **Offline**: choose a GitHub site, upload a ZIP containing `index.html`, or edit the offline message.
-5. Open **Build**, select **Build APK**, and follow the build progress. When it succeeds, download the APK or its QR code. Select **Rebuild** later to create another APK from your saved settings.
+5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
 
-Your app settings and build history are saved to your account. Uploaded splash and onboarding images are compressed and stored in the server’s MySQL database by default. The server must also retain its APK storage for past downloads to remain available.
+App settings are shared through your A-LEX account. Uploaded splash and onboarding images are compressed and stored in the server’s MySQL database by default. APKs, generated projects, and signing keystores remain on the laptop that builds them; they are not uploaded or shared between devices.
 
 ## Customize the splash screen
 
@@ -50,34 +56,81 @@ You can use a solid-color splash by turning off the background image. The splash
 
 The button settings apply to the onboarding slides, not the splash screen.
 
-## Use the CLI without the dashboard
+## Use the CLI
 
-See the available commands and options:
-
-```sh
-alex --help
-alex build --help
-```
-
-The build command is `alex build --app-id <APP_ID>`—`--build` is not a supported flag.
-
-The CLI connects directly to MySQL, so run app commands in the A-LEX server environment. With the supplied Docker Compose setup:
+The CLI works from a local terminal and connects to the hosted A-LEX API. On
+each computer, copy `.env.example` to `.env` and set the same account and
+server URL:
 
 ```sh
-docker compose exec alex ./target/release/alex init --url "https://example.com" --name "Example" --package com.example.site
+cp .env.example .env
 ```
 
-`init` prints the new app ID and the ownership-verification file name, URL, and exact contents. Put that file unchanged in the root of the website, then use the printed app ID:
+On Windows, copy the file with `Copy-Item .env.example .env` and edit `.env`.
+Keep this file private; it contains your account password.
+
+Register an account once, then sign in and list the apps shared by that account:
 
 ```sh
-docker compose exec alex ./target/release/alex verify --app-id "<APP_ID>"
-docker compose exec alex ./target/release/alex build --app-id "<APP_ID>"
+alex register
+alex login
+alex apps
 ```
 
-To set a launcher icon, make the image available inside the server environment and run:
+Create and verify an app:
 
 ```sh
-docker compose exec alex ./target/release/alex icon --app-id "<APP_ID>" --src "/path/to/icon.png"
+alex init --url "https://example.com" --name "Example" --package com.example.site
+alex verify --app-id "<APP_ID>"
 ```
 
-Set `ALEX_CLI_EMAIL` in the server environment to an existing website account’s email if you want CLI-created apps to appear under that account. Otherwise, the CLI uses a separate default account. The CLI is not a website-login client; do not expose MySQL publicly to run it from a personal computer.
+`init` saves the website-ownership verification file in the current directory.
+Publish it unchanged at the root of the website before running `verify`.
+Configuration and asset uploads are also available through `alex configure`,
+`alex icon`, `alex upload-media`, `alex upload-offline-site`, and
+`alex upload-firebase`; use `alex --help` for their arguments.
+
+## Local APK builds
+
+Install these tools on every computer that will build APKs:
+
+- JDK 17
+- Gradle (the CLI uses it to generate the Gradle 8.9 wrapper)
+- Android SDK platform 34 and build-tools 34.0.0
+
+Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` to the SDK directory. With the CLI
+configured as above, run `alex login`, then `alex build --app-id "<APP_ID>"`.
+The APK is saved in the current directory; generated projects and signing
+keystores and their password files are kept in `.alex/` under that directory.
+Back up `.alex/keystores/` securely if you need to preserve the same app
+signing identity.
+
+The build-input API is HTTPS-only, authenticates the app owner, and sends any
+decrypted private GitHub token only in the authenticated build-input response.
+The CLI does not save that token in the generated project.
+
+## Backend deployment
+
+The backend package and deployment files are in `a-lex-server/`. To start it
+from the repository root, copy `a-lex-server/.env.example` to `.env`, configure
+the database passwords and public URL, then run:
+
+```sh
+docker compose -f a-lex-server/compose.yaml up -d --build
+```
+
+The server image does not include Gradle, an Android SDK, or APK volumes. It
+still needs an online API and durable database for shared accounts and app
+configuration; uploaded offline ZIPs and Firebase files use persistent
+filesystem storage, and images use MySQL by default. GitHub releases distribute
+CLI binaries but do not host the API or its data. Deploy the API behind HTTPS,
+set `ALEX_PUBLIC_URL` to its public HTTPS origin, and keep
+`ALEX_COOKIE_SECURE=true`. The HTTPS reverse proxy must forward the matching
+`Host` header and set `X-Forwarded-Proto: https`; do not expose the backend
+port directly to the internet. Older Docker deployments may retain an unused
+`alex_builds` volume; back it up and remove it manually if its historic APKs
+are no longer needed.
+
+`ALEX_IMAGE_STORAGE=mysql` is the default and stores compressed images in
+MySQL. Set it to `filesystem` only when the server has a durable upload volume;
+this option is server-side and does not provide browser IndexedDB storage.

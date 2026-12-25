@@ -1,0 +1,727 @@
+use anyhow::{Context, anyhow};
+use reqwest::{Client, Url};
+use serde::Deserialize;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    fs::{self as std_fs, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::Output,
+    time::Duration,
+};
+use tokio::{
+    fs as async_fs,
+    io::AsyncWriteExt,
+    process::Command,
+};
+use zip::ZipArchive;
+
+const ANDROID_REPOSITORY_XML: &str =
+    "https://dl.google.com/android/repository/repository2-1.xml";
+const GRADLE_ARCHIVE_URL: &str = "https://services.gradle.org/distributions/gradle-8.9-bin.zip";
+const GRADLE_SHA256: &str = "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab";
+const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+#[derive(Clone)]
+pub(crate) struct Toolchain {
+    pub java: PathBuf,
+    pub keytool: PathBuf,
+    pub gradle: PathBuf,
+    pub sdk_root: PathBuf,
+    pub apksigner: PathBuf,
+    java_home: PathBuf,
+}
+
+impl Toolchain {
+    pub(crate) fn configure_command(&self, command: &mut Command) -> anyhow::Result<()> {
+        let mut paths = vec![
+            self.java_home.join("bin"),
+            self.sdk_root.join("cmdline-tools/latest/bin"),
+            self.sdk_root.join("platform-tools"),
+            self.sdk_root.join("build-tools/34.0.0"),
+        ];
+        if let Some(path) = env::var_os("PATH") {
+            paths.extend(env::split_paths(&path));
+        }
+        command
+            .env("JAVA_HOME", &self.java_home)
+            .env("ANDROID_HOME", &self.sdk_root)
+            .env("ANDROID_SDK_ROOT", &self.sdk_root)
+            .env("PATH", env::join_paths(paths).context("could not configure toolchain PATH")?);
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum OperatingSystem {
+    Windows,
+    Linux,
+    MacOs,
+}
+
+impl OperatingSystem {
+    fn current() -> anyhow::Result<Self> {
+        match (env::consts::OS, env::consts::ARCH) {
+            ("windows", "x86_64") => Ok(Self::Windows),
+            ("linux", "x86_64") => Ok(Self::Linux),
+            ("macos", "aarch64") => Ok(Self::MacOs),
+            (os, arch) => anyhow::bail!(
+                "automatic Android build-tool setup is not supported on {os}/{arch}; supported targets are Windows x86-64, Linux x86-64, and Apple Silicon macOS"
+            ),
+        }
+    }
+
+    fn adoptium_os(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::Linux => "linux",
+            Self::MacOs => "mac",
+        }
+    }
+
+    fn archive_type(self) -> &'static str {
+        match self {
+            Self::Windows => "zip",
+            Self::Linux | Self::MacOs => "tar.gz",
+        }
+    }
+
+    fn sdk_host_os(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::Linux => "linux",
+            Self::MacOs => "macosx",
+        }
+    }
+
+    fn executable(self, directory: &Path, name: &str) -> PathBuf {
+        directory
+            .join("bin")
+            .join(if matches!(self, Self::Windows) {
+                format!("{name}.exe")
+            } else {
+                name.to_owned()
+            })
+    }
+
+    fn sdkmanager(self, sdk_root: &Path) -> PathBuf {
+        sdk_root
+            .join("cmdline-tools")
+            .join("latest")
+            .join("bin")
+            .join(if matches!(self, Self::Windows) {
+                "sdkmanager.bat"
+            } else {
+                "sdkmanager"
+            })
+    }
+
+    fn gradle(self, gradle_home: &Path) -> PathBuf {
+        gradle_home
+            .join("bin")
+            .join(if matches!(self, Self::Windows) {
+                "gradle.bat"
+            } else {
+                "gradle"
+            })
+    }
+
+    fn apksigner(self, sdk_root: &Path) -> PathBuf {
+        sdk_root
+            .join("build-tools")
+            .join("34.0.0")
+            .join(if matches!(self, Self::Windows) {
+                "apksigner.bat"
+            } else {
+                "apksigner"
+            })
+    }
+}
+
+#[derive(Deserialize)]
+struct AdoptiumAsset {
+    binary: AdoptiumBinary,
+}
+
+#[derive(Deserialize)]
+struct AdoptiumBinary {
+    package: DownloadPackage,
+}
+
+#[derive(Deserialize)]
+struct DownloadPackage {
+    link: String,
+    checksum: String,
+}
+
+#[derive(Clone)]
+enum Checksum {
+    Sha1(String),
+    Sha256(String),
+}
+
+pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
+    let platform = OperatingSystem::current()?;
+    let home = home_directory()?;
+    let install_root = home.join(".alex").join("toolchains");
+    async_fs::create_dir_all(&install_root).await?;
+    let client = Client::builder()
+        .user_agent(concat!("A-LEX/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(30 * 60))
+        .build()?;
+
+    let java_home = install_root.join("jdk-17");
+    ensure_jdk(&client, platform, &install_root, &java_home).await?;
+
+    let gradle_home = install_root.join("gradle-8.9");
+    ensure_gradle(&client, &install_root, &gradle_home).await?;
+
+    let sdk_root = install_root.join("android-sdk");
+    async_fs::create_dir_all(&sdk_root).await?;
+    let sdkmanager = platform.sdkmanager(&sdk_root);
+    if !sdkmanager.is_file() {
+        install_command_line_tools(&client, platform, &install_root, &sdk_root).await?;
+    }
+
+    let java = platform.executable(&java_home, "java");
+    let keytool = platform.executable(&java_home, "keytool");
+    let gradle = platform.gradle(&gradle_home);
+    let toolchain = Toolchain {
+        java,
+        keytool,
+        gradle,
+        sdk_root: sdk_root.clone(),
+        apksigner: platform.apksigner(&sdk_root),
+        java_home,
+    };
+    ensure_android_packages(&toolchain, &sdkmanager).await?;
+    Ok(toolchain)
+}
+
+fn home_directory() -> anyhow::Result<PathBuf> {
+    env::var_os("USERPROFILE")
+        .or_else(|| env::var_os("HOME"))
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow!("could not determine the current user's home directory"))
+}
+
+async fn ensure_jdk(
+    client: &Client,
+    platform: OperatingSystem,
+    install_root: &Path,
+    java_home: &Path,
+) -> anyhow::Result<()> {
+    let java = platform.executable(java_home, "java");
+    if java.is_file() && java_is_17(&java) {
+        println!("Using the cached JDK 17 installation.");
+        return Ok(());
+    }
+
+    println!("Preparing JDK 17 (one-time download)...");
+    if async_fs::try_exists(java_home).await? {
+        async_fs::remove_dir_all(java_home).await?;
+    }
+    let metadata_url = adoptium_metadata_url(platform)?;
+    let response = client
+        .get(metadata_url)
+        .send()
+        .await
+        .context("could not contact the Eclipse Adoptium JDK service")?
+        .error_for_status()
+        .context("Eclipse Adoptium did not provide a JDK 17 download")?;
+    let assets: Vec<AdoptiumAsset> = response
+        .json()
+        .await
+        .context("Eclipse Adoptium returned invalid JDK metadata")?;
+    let package = assets
+        .first()
+        .map(|asset| &asset.binary.package)
+        .ok_or_else(|| anyhow!("Eclipse Adoptium returned no JDK 17 package for this platform"))?;
+    validate_https_url(&package.link)?;
+    let expected = parse_sha256(&package.checksum)?;
+    let temporary = temporary_directory(install_root, "jdk")?;
+    let archive = temporary.join(format!("jdk.{}", platform.archive_type()));
+    download_verified(client, &package.link, &expected, &archive).await?;
+    let extraction = temporary.join("extracted");
+    async_fs::create_dir_all(&extraction).await?;
+    let archive_for_extract = archive.clone();
+    let extraction_for_extract = extraction.clone();
+    let format = platform.archive_type();
+    tokio::task::spawn_blocking(move || {
+        extract_archive(&archive_for_extract, &extraction_for_extract, format)
+    })
+    .await
+    .context("JDK extraction task failed")??;
+    let extracted_home = find_jdk_home(&extraction, 0)
+        .ok_or_else(|| anyhow!("the downloaded JDK archive has an unexpected directory layout"))?;
+    async_fs::rename(extracted_home, java_home)
+        .await
+        .context("could not install JDK 17 in the A-LEX toolchain directory")?;
+    if !java_is_17(&java) {
+        anyhow::bail!("the downloaded JDK did not start as Java 17");
+    }
+    Ok(())
+}
+
+fn adoptium_metadata_url(platform: OperatingSystem) -> anyhow::Result<Url> {
+    let mut url = Url::parse("https://api.adoptium.net/v3/assets/latest/17/hotspot")?;
+    url.query_pairs_mut()
+        .append_pair("architecture", "x64")
+        .append_pair("heap_size", "normal")
+        .append_pair("image_type", "jdk")
+        .append_pair("jvm_impl", "hotspot")
+        .append_pair("os", platform.adoptium_os())
+        .append_pair("vendor", "eclipse")
+        .append_pair("archive_type", platform.archive_type());
+    Ok(url)
+}
+
+fn java_is_17(java: &Path) -> bool {
+    let Ok(output) = std::process::Command::new(java).arg("-version").output() else {
+        return false;
+    };
+    output.status.success()
+        && format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .contains("\"17.")
+}
+
+async fn ensure_gradle(
+    client: &Client,
+    install_root: &Path,
+    gradle_home: &Path,
+) -> anyhow::Result<()> {
+    let gradle = OperatingSystem::current()?.gradle(gradle_home);
+    if gradle.is_file() {
+        println!("Using the cached Gradle 8.9 installation.");
+        return Ok(());
+    }
+
+    println!("Preparing Gradle 8.9 (one-time download)...");
+    if async_fs::try_exists(gradle_home).await? {
+        async_fs::remove_dir_all(gradle_home).await?;
+    }
+    let temporary = temporary_directory(install_root, "gradle")?;
+    let archive = temporary.join("gradle-8.9-bin.zip");
+    download_verified(
+        client,
+        GRADLE_ARCHIVE_URL,
+        &Checksum::Sha256(GRADLE_SHA256.to_owned()),
+        &archive,
+    )
+    .await?;
+    let extraction = temporary.join("extracted");
+    async_fs::create_dir_all(&extraction).await?;
+    let archive_for_extract = archive.clone();
+    let extraction_for_extract = extraction.clone();
+    tokio::task::spawn_blocking(move || extract_archive(&archive_for_extract, &extraction_for_extract, "zip"))
+        .await
+        .context("Gradle extraction task failed")??;
+    let extracted_home = extraction.join("gradle-8.9");
+    if !extracted_home.join("bin").is_dir() {
+        anyhow::bail!("the downloaded Gradle archive has an unexpected directory layout");
+    }
+    async_fs::rename(extracted_home, gradle_home)
+        .await
+        .context("could not install Gradle 8.9 in the A-LEX toolchain directory")?;
+    Ok(())
+}
+
+async fn install_command_line_tools(
+    client: &Client,
+    platform: OperatingSystem,
+    install_root: &Path,
+    sdk_root: &Path,
+) -> anyhow::Result<()> {
+    println!("Preparing Android command-line tools (one-time download)...");
+    let response = client
+        .get(ANDROID_REPOSITORY_XML)
+        .send()
+        .await
+        .context("could not contact the official Android SDK repository")?
+        .error_for_status()
+        .context("the Android SDK repository returned an error")?;
+    let content_length = response.content_length().unwrap_or(0);
+    if content_length > 32 * 1024 * 1024 {
+        anyhow::bail!("Android SDK repository metadata exceeded the size limit");
+    }
+    let xml = response
+        .text()
+        .await
+        .context("could not read Android SDK repository metadata")?;
+    if xml.len() > 32 * 1024 * 1024 {
+        anyhow::bail!("Android SDK repository metadata exceeded the size limit");
+    }
+    let (url, checksum) = command_line_tools_package(&xml, platform)?;
+    let temporary = temporary_directory(install_root, "android-tools")?;
+    let archive = temporary.join("command-line-tools.zip");
+    download_verified(client, &url, &checksum, &archive).await?;
+    let extraction = temporary.join("extracted");
+    async_fs::create_dir_all(&extraction).await?;
+    let archive_for_extract = archive.clone();
+    let extraction_for_extract = extraction.clone();
+    tokio::task::spawn_blocking(move || extract_archive(&archive_for_extract, &extraction_for_extract, "zip"))
+        .await
+        .context("Android command-line tools extraction task failed")??;
+    let extracted_tools = extraction.join("cmdline-tools");
+    let target = sdk_root.join("cmdline-tools").join("latest");
+    if !extracted_tools.join("bin").is_dir() {
+        anyhow::bail!("Android command-line tools archive has an unexpected directory layout");
+    }
+    async_fs::create_dir_all(target.parent().context("invalid SDK tools path")?).await?;
+    if async_fs::try_exists(&target).await? {
+        async_fs::remove_dir_all(&target).await?;
+    }
+    async_fs::rename(extracted_tools, target)
+        .await
+        .context("could not install Android command-line tools")?;
+    Ok(())
+}
+
+fn command_line_tools_package(
+    xml: &str,
+    platform: OperatingSystem,
+) -> anyhow::Result<(String, Checksum)> {
+    let document =
+        roxmltree::Document::parse(xml).context("Android SDK repository metadata is invalid XML")?;
+    let package = document
+        .descendants()
+        .find(|node| {
+            node.has_tag_name("remotePackage")
+                && node.attribute("path") == Some("cmdline-tools;latest")
+        })
+        .ok_or_else(|| anyhow!("Android SDK repository did not list current command-line tools"))?;
+    for archive in package.children().filter(|node| node.has_tag_name("archives")) {
+        for candidate in archive.children().filter(|node| node.has_tag_name("archive")) {
+            let host_os = child_text(candidate, "host-os");
+            if host_os != Some(platform.sdk_host_os()) {
+                continue;
+            }
+            let Some(complete) = candidate.children().find(|node| node.has_tag_name("complete"))
+            else {
+                continue;
+            };
+            let Some(path) = child_text(complete, "url") else {
+                continue;
+            };
+            let checksum_node = complete.children().find(|node| node.has_tag_name("checksum"));
+            let Some(checksum_node) = checksum_node else {
+                continue;
+            };
+            let value = checksum_node.text().unwrap_or_default().trim().to_owned();
+            let checksum = match checksum_node.attribute("type") {
+                Some("sha1") => Checksum::Sha1(value),
+                Some("sha256") => Checksum::Sha256(value),
+                _ => continue,
+            };
+            let url = if path.starts_with("https://") {
+                validate_google_download_url(path)?;
+                path.to_owned()
+            } else {
+                if path.contains("..") || path.starts_with('/') {
+                    anyhow::bail!("Android SDK metadata returned an unsafe download path");
+                }
+                format!("https://dl.google.com/android/repository/{path}")
+            };
+            return Ok((url, checksum));
+        }
+    }
+    anyhow::bail!(
+        "Android SDK repository has no command-line tools package for {}",
+        platform.sdk_host_os()
+    )
+}
+
+fn child_text<'a>(node: roxmltree::Node<'a, 'a>, name: &str) -> Option<&'a str> {
+    node.children()
+        .find(|child| child.has_tag_name(name))
+        .and_then(|child| child.text())
+        .map(str::trim)
+}
+
+fn validate_google_download_url(value: &str) -> anyhow::Result<()> {
+    let url = Url::parse(value).context("Android SDK metadata returned an invalid URL")?;
+    if url.scheme() != "https" || url.host_str() != Some("dl.google.com") {
+        anyhow::bail!("Android SDK metadata returned a download outside dl.google.com");
+    }
+    Ok(())
+}
+
+fn validate_https_url(value: &str) -> anyhow::Result<()> {
+    let url = Url::parse(value).context("toolchain provider returned an invalid URL")?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        anyhow::bail!("toolchain downloads must use HTTPS");
+    }
+    Ok(())
+}
+
+fn parse_sha256(value: &str) -> anyhow::Result<Checksum> {
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        anyhow::bail!("toolchain provider returned an invalid SHA-256 checksum");
+    }
+    Ok(Checksum::Sha256(value.to_ascii_lowercase()))
+}
+
+fn temporary_directory(root: &Path, label: &str) -> anyhow::Result<PathBuf> {
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random)
+        .map_err(|error| anyhow!("could not create temporary toolchain directory: {error}"))?;
+    let suffix = random
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let directory = root.join(format!(".{label}-{}-{suffix}", std::process::id()));
+    std_fs::create_dir_all(&directory)?;
+    Ok(directory)
+}
+
+async fn download_verified(
+    client: &Client,
+    url: &str,
+    expected: &Checksum,
+    destination: &Path,
+) -> anyhow::Result<()> {
+    validate_https_url(url)?;
+    println!("Downloading {}...", destination.display());
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("could not download {}", destination.display()))?
+        .error_for_status()
+        .with_context(|| format!("download failed for {}", destination.display()))?;
+    if response.content_length().is_some_and(|size| size > MAX_ARCHIVE_BYTES) {
+        anyhow::bail!("toolchain archive exceeds the 2 GB size limit");
+    }
+    let mut file = async_fs::File::create(destination).await?;
+    let mut sha1 = Sha1::new();
+    let mut sha256 = Sha256::new();
+    let mut downloaded = 0u64;
+    let mut next_report = 64 * 1024 * 1024;
+    while let Some(chunk) = response.chunk().await? {
+        downloaded = downloaded
+            .checked_add(chunk.len() as u64)
+            .ok_or_else(|| anyhow!("toolchain download size overflowed"))?;
+        if downloaded > MAX_ARCHIVE_BYTES {
+            anyhow::bail!("toolchain archive exceeds the 2 GB size limit");
+        }
+        sha1.update(&chunk);
+        sha256.update(&chunk);
+        file.write_all(&chunk).await?;
+        if downloaded >= next_report {
+            println!("Downloaded {} MB...", downloaded / (1024 * 1024));
+            next_report += 64 * 1024 * 1024;
+        }
+    }
+    file.flush().await?;
+    let actual = match expected {
+        Checksum::Sha1(_) => format!("{:x}", sha1.finalize()),
+        Checksum::Sha256(_) => format!("{:x}", sha256.finalize()),
+    };
+    let expected_value = match expected {
+        Checksum::Sha1(value) | Checksum::Sha256(value) => value,
+    };
+    if actual != expected_value.as_str() {
+        let _ = async_fs::remove_file(destination).await;
+        anyhow::bail!(
+            "toolchain checksum verification failed for {}; delete the partial download and retry",
+            destination.display()
+        );
+    }
+    Ok(())
+}
+
+fn extract_archive(archive: &Path, destination: &Path, format: &str) -> anyhow::Result<()> {
+    match format {
+        "zip" => extract_zip(archive, destination),
+        "tar.gz" => {
+            let input = File::open(archive)?;
+            let decoder = flate2::read::GzDecoder::new(input);
+            tar::Archive::new(decoder)
+                .unpack(destination)
+                .context("could not unpack the JDK archive")
+        }
+        _ => anyhow::bail!("unsupported toolchain archive format"),
+    }
+}
+
+fn extract_zip(archive_path: &Path, destination: &Path) -> anyhow::Result<()> {
+    let mut archive = ZipArchive::new(File::open(archive_path)?)
+        .context("toolchain download is not a valid ZIP archive")?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        if entry
+            .unix_mode()
+            .is_some_and(|mode| mode & 0o170000 == 0o120000)
+        {
+            anyhow::bail!("toolchain ZIP contains a symbolic link");
+        }
+        let relative = entry
+            .enclosed_name()
+            .ok_or_else(|| anyhow!("toolchain ZIP contains an unsafe path"))?
+            .to_owned();
+        let path = destination.join(relative);
+        if entry.is_dir() {
+            std_fs::create_dir_all(&path)?;
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std_fs::create_dir_all(parent)?;
+        }
+        let mut output = File::create(&path)?;
+        io::copy(&mut entry, &mut output)?;
+        output.flush()?;
+        #[cfg(unix)]
+        if let Some(mode) = entry.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            std_fs::set_permissions(&path, std_fs::Permissions::from_mode(mode & 0o777))?;
+        }
+    }
+    Ok(())
+}
+
+fn find_jdk_home(directory: &Path, depth: usize) -> Option<PathBuf> {
+    if depth > 6 {
+        return None;
+    }
+    for home in [
+        directory.to_path_buf(),
+        directory.join("Contents").join("Home"),
+    ] {
+        if home.join("bin").join(if cfg!(windows) { "java.exe" } else { "java" }).is_file() {
+            return Some(home);
+        }
+    }
+    for entry in std_fs::read_dir(directory).ok()? {
+        let entry = entry.ok()?;
+        if entry.file_type().ok()?.is_dir() {
+            if let Some(home) = find_jdk_home(&entry.path(), depth + 1) {
+                return Some(home);
+            }
+        }
+    }
+    None
+}
+
+async fn ensure_android_packages(
+    toolchain: &Toolchain,
+    sdkmanager: &Path,
+) -> anyhow::Result<()> {
+    let platform = toolchain.sdk_root.join("platforms/android-34/android.jar");
+    let build_tools = toolchain.sdk_root.join("build-tools/34.0.0");
+    if platform.is_file() && build_tools.is_dir() && toolchain.apksigner.is_file() {
+        println!("Using cached Android SDK platform 34 and build-tools 34.0.0.");
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!(
+            "Android SDK setup needs an interactive terminal so you can review and accept Google's SDK licenses; run `alex build` from a terminal"
+        );
+    }
+
+    println!(
+        "The first APK build needs Android SDK platform 34 and build-tools 34.0.0. \
+         The Android SDK license will be shown for your explicit acceptance."
+    );
+    run_sdkmanager(
+        toolchain,
+        sdkmanager,
+        &[format!("--sdk_root={}", toolchain.sdk_root.display()), "--licenses".into()],
+    )
+    .await
+    .context("Android SDK license review was not completed")?;
+    run_sdkmanager(
+        toolchain,
+        sdkmanager,
+        &[
+            format!("--sdk_root={}", toolchain.sdk_root.display()),
+            "platform-tools".into(),
+            "platforms;android-34".into(),
+            "build-tools;34.0.0".into(),
+        ],
+    )
+    .await
+    .context("could not install Android SDK platform 34 and build-tools 34.0.0")?;
+    if !platform.is_file() || !build_tools.is_dir() || !toolchain.apksigner.is_file() {
+        anyhow::bail!("Android SDK installation finished without all required build components");
+    }
+    Ok(())
+}
+
+async fn run_sdkmanager(
+    toolchain: &Toolchain,
+    sdkmanager: &Path,
+    args: &[String],
+) -> anyhow::Result<()> {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.arg("/C").arg(sdkmanager);
+        command
+    } else {
+        Command::new(sdkmanager)
+    };
+    command.args(args);
+    toolchain.configure_command(&mut command)?;
+    let status = command
+        .status()
+        .await
+        .context("could not start Android SDK manager")?;
+    if !status.success() {
+        anyhow::bail!("Android SDK manager exited with status {status}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_line_tools_select_matching_platform_archive_and_checksum() {
+        let xml = r#"
+            <repository>
+              <remotePackage path="cmdline-tools;latest">
+                <archives>
+                  <archive>
+                    <host-os>linux</host-os>
+                    <complete>
+                      <url>commandlinetools-linux-123_latest.zip</url>
+                      <checksum type="sha1">0123456789012345678901234567890123456789</checksum>
+                    </complete>
+                  </archive>
+                  <archive>
+                    <host-os>windows</host-os>
+                    <complete>
+                      <url>commandlinetools-win-123_latest.zip</url>
+                      <checksum type="sha256">0123456789012345678901234567890123456789012345678901234567890123</checksum>
+                    </complete>
+                  </archive>
+                </archives>
+              </remotePackage>
+            </repository>
+        "#;
+        let (url, checksum) =
+            command_line_tools_package(xml, OperatingSystem::Windows).unwrap();
+        assert_eq!(
+            url,
+            "https://dl.google.com/android/repository/commandlinetools-win-123_latest.zip"
+        );
+        assert!(matches!(checksum, Checksum::Sha256(_)));
+    }
+
+    #[test]
+    fn jdk_home_is_found_in_archive_directory_layout() {
+        let root = env::temp_dir().join(format!("alex-jdk-layout-{}", std::process::id()));
+        let jdk = root.join("jdk-17").join("Contents").join("Home");
+        std_fs::create_dir_all(jdk.join("bin")).unwrap();
+        File::create(jdk.join("bin").join(if cfg!(windows) { "java.exe" } else { "java" }))
+            .unwrap();
+        assert_eq!(find_jdk_home(&root, 0), Some(jdk));
+        std_fs::remove_dir_all(root).unwrap();
+    }
+}

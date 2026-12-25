@@ -13,7 +13,9 @@ pub(super) struct Cli {
 
 #[derive(Subcommand)]
 pub(super) enum CommandLine {
-    Serve,
+    Register,
+    Login,
+    Apps,
     Init {
         #[arg(long)]
         url: String,
@@ -29,8 +31,36 @@ pub(super) enum CommandLine {
     Build {
         #[arg(long)]
         app_id: String,
+        #[arg(long)]
+        output: Option<PathBuf>,
     },
     Icon {
+        #[arg(long)]
+        app_id: String,
+        #[arg(long)]
+        src: PathBuf,
+    },
+    Configure {
+        #[arg(long)]
+        app_id: String,
+        #[arg(long)]
+        file: PathBuf,
+    },
+    UploadMedia {
+        #[arg(long)]
+        app_id: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        src: PathBuf,
+    },
+    UploadOfflineSite {
+        #[arg(long)]
+        app_id: String,
+        #[arg(long)]
+        src: PathBuf,
+    },
+    UploadFirebase {
         #[arg(long)]
         app_id: String,
         #[arg(long)]
@@ -99,20 +129,4 @@ pub(super) fn alex_logo_grid() -> Vec<Vec<u8>> {
         }
     }
     grid
-}
-
-pub(super) fn cli_verification_instructions(
-    app_id: &str,
-    app_url: &str,
-    filename: &str,
-    token: &str,
-) -> anyhow::Result<String> {
-    let verify_url = reqwest::Url::parse(app_url)?.join(&format!("/{filename}"))?;
-    Ok(format!(
-        "Created app {app_id}.\n\
-         Place this file at {verify_url}\n\
-         Filename: {filename}\n\
-         Exact file content: {token}\n\
-         The file must contain only the token, with no trailing newline."
-    ))
 }

@@ -1,0 +1,453 @@
+use super::*;
+use reqwest::{
+    Method, Response,
+    header::{CONTENT_DISPOSITION, COOKIE, SET_COOKIE},
+    multipart::{Form, Part},
+};
+
+struct RemoteCli {
+    base_url: reqwest::Url,
+    http: Client,
+    email: String,
+    password: String,
+    cookie: Option<String>,
+}
+
+impl RemoteCli {
+    fn from_env() -> anyhow::Result<Self> {
+        let base_url = parse_server_url(
+            &env::var("ALEX_SERVER_URL")
+                .context("set ALEX_SERVER_URL in .env to the hosted A-LEX website URL")?,
+        )?;
+        let email = env::var("ALEX_EMAIL").context("set ALEX_EMAIL in .env")?;
+        let password = env::var("ALEX_PASSWORD").context("set ALEX_PASSWORD in .env")?;
+        let http = Client::builder()
+            .user_agent("A-LEX CLI")
+            .build()
+            .context("could not initialize the A-LEX API client")?;
+        Ok(Self {
+            base_url,
+            http,
+            email,
+            password,
+            cookie: None,
+        })
+    }
+
+    fn endpoint(&self, path: &str) -> anyhow::Result<reqwest::Url> {
+        let mut url = self.base_url.join("api/")?;
+        url.path_segments_mut()
+            .map_err(|_| anyhow!("ALEX_SERVER_URL cannot be used as an API base URL"))?
+            .extend(path.split('/'));
+        Ok(url)
+    }
+
+    fn request(&self, method: Method, path: &str) -> anyhow::Result<reqwest::RequestBuilder> {
+        let mut request = self.http.request(method, self.endpoint(path)?);
+        if let Some(cookie) = &self.cookie {
+            request = request.header(COOKIE, cookie);
+        }
+        Ok(request)
+    }
+
+    async fn login(&mut self) -> anyhow::Result<()> {
+        let response = self
+            .http
+            .post(self.endpoint("login")?)
+            .json(&json!({"email":self.email,"password":self.password}))
+            .send()
+            .await
+            .context("could not connect to the A-LEX website")?;
+        let response = ensure_success(response).await?;
+        let cookie = session_cookie(&response)?;
+        self.cookie = Some(cookie);
+        Ok(())
+    }
+
+    async fn register(&self) -> anyhow::Result<()> {
+        let response = self
+            .http
+            .post(self.endpoint("register")?)
+            .json(&json!({"email":self.email,"password":self.password}))
+            .send()
+            .await
+            .context("could not connect to the A-LEX website")?;
+        ensure_success(response).await?;
+        println!(
+            "Account registered for {}. Future CLI commands will sign in using ALEX_EMAIL and ALEX_PASSWORD.",
+            self.email
+        );
+        Ok(())
+    }
+
+    async fn list_apps(&self) -> anyhow::Result<()> {
+        let response = self
+            .request(Method::GET, "apps")?
+            .send()
+            .await
+            .context("could not retrieve your apps")?;
+        let value: Value = ensure_success(response)
+            .await?
+            .json()
+            .await
+            .context("A-LEX returned an invalid app list")?;
+        let apps = value
+            .get("apps")
+            .and_then(Value::as_array)
+            .ok_or_else(|| anyhow!("A-LEX response did not contain an app list"))?;
+        if apps.is_empty() {
+            println!("No apps found. Create one with `alex init`.");
+            return Ok(());
+        }
+        for app in apps {
+            println!(
+                "{}  {}  [{}]  {}",
+                value_string(app, "id"),
+                value_string(app, "name"),
+                if app["verified"].as_bool().unwrap_or(false) {
+                    "verified"
+                } else {
+                    "not verified"
+                },
+                value_string(app, "url")
+            );
+        }
+        Ok(())
+    }
+
+    async fn create_app(&self, url: &str, name: &str, package: &str) -> anyhow::Result<()> {
+        let response = self
+            .request(Method::POST, "apps")?
+            .json(&json!({"url":url,"name":name,"package":package}))
+            .send()
+            .await
+            .context("could not create app")?;
+        let created: Value = ensure_success(response)
+            .await?
+            .json()
+            .await
+            .context("A-LEX returned an invalid app response")?;
+        let app_id = created
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow!("A-LEX did not return the new app ID"))?;
+        validate_id(app_id)?;
+
+        let verification = self
+            .request(Method::GET, &format!("apps/{app_id}/verification-file"))?
+            .send()
+            .await
+            .context("app was created, but its verification file could not be downloaded")?;
+        let verification = ensure_success(verification).await?;
+        let filename = attachment_filename(&verification)?;
+        let bytes = verification.bytes().await?;
+        let output = env::current_dir()?.join(&filename);
+        if tokio::fs::try_exists(&output).await? {
+            anyhow::bail!(
+                "verification file {} already exists; move it before retrying",
+                output.display()
+            );
+        }
+        tokio::fs::write(&output, bytes).await?;
+        println!("Created app {app_id}.");
+        println!("Verification file saved to {}.", output.display());
+        println!(
+            "Upload that file unchanged to the root of {url}, then run `alex verify --app-id {app_id}`."
+        );
+        if let Some(warning) = created.get("metadata_warning").and_then(Value::as_str) {
+            eprintln!("Website defaults warning: {warning}");
+        }
+        Ok(())
+    }
+
+    async fn verify_app(&self, app_id: &str) -> anyhow::Result<()> {
+        validate_id(app_id)?;
+        let response = self
+            .request(Method::POST, &format!("apps/{app_id}/verify"))?
+            .send()
+            .await
+            .context("could not verify website ownership")?;
+        let value: Value = ensure_success(response)
+            .await?
+            .json()
+            .await
+            .context("A-LEX returned an invalid verification response")?;
+        if value.get("verified").and_then(Value::as_bool) != Some(true) {
+            anyhow::bail!(
+                "website ownership was not verified; check that the verification file is publicly available at the exact URL"
+            );
+        }
+        println!("Website ownership verified for {app_id}.");
+        Ok(())
+    }
+
+    async fn configure(&self, app_id: &str, file: &FsPath) -> anyhow::Result<()> {
+        validate_id(app_id)?;
+        let config: Value =
+            serde_json::from_slice(&tokio::fs::read(file).await.with_context(|| {
+                format!("could not read configuration file {}", file.display())
+            })?)
+            .context("configuration file must contain valid JSON")?;
+        if !config.is_object() {
+            anyhow::bail!("configuration JSON must be an object");
+        }
+        let current = self
+            .request(Method::GET, &format!("apps/{app_id}"))?
+            .send()
+            .await
+            .context("could not read the current app configuration")?;
+        let current: Value = ensure_success(current)
+            .await?
+            .json()
+            .await
+            .context("A-LEX returned an invalid app configuration")?;
+        let mut merged = current
+            .get("config_json")
+            .filter(|value| value.is_object())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        merge_config(&mut merged, config);
+        let response = self
+            .request(Method::PATCH, &format!("apps/{app_id}"))?
+            .json(&json!({"config_json":merged}))
+            .send()
+            .await
+            .context("could not update app configuration")?;
+        ensure_success(response).await?;
+        println!("Updated configuration for {app_id}.");
+        Ok(())
+    }
+
+    async fn upload_file(&self, path: &str, field: &str, file_path: &FsPath) -> anyhow::Result<()> {
+        let file_name = file_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| anyhow!("file path must have a valid file name"))?;
+        let bytes = tokio::fs::read(file_path)
+            .await
+            .with_context(|| format!("could not read {}", file_path.display()))?;
+        if bytes.is_empty() {
+            anyhow::bail!("{} is empty", file_path.display());
+        }
+        let part = Part::bytes(bytes).file_name(file_name.to_owned());
+        let form = Form::new().part(field.to_owned(), part);
+        let response = self
+            .request(Method::POST, path)?
+            .multipart(form)
+            .send()
+            .await
+            .with_context(|| format!("could not upload {}", file_path.display()))?;
+        ensure_success(response).await?;
+        Ok(())
+    }
+
+    async fn build(&self, app_id: &str, output: Option<PathBuf>) -> anyhow::Result<()> {
+        validate_id(app_id)?;
+        println!("Downloading app configuration and assets over HTTPS...");
+        let response = self
+            .request(Method::GET, &format!("apps/{app_id}/build-inputs"))?
+            .send()
+            .await
+            .context("could not retrieve local build inputs")?;
+        let mut response = ensure_success(response).await?;
+        let mut archive = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if archive.len().saturating_add(chunk.len()) > 100 * 1024 * 1024 {
+                anyhow::bail!("build inputs exceed the 100 MB transfer limit");
+            }
+            archive.extend_from_slice(&chunk);
+        }
+        local_build::build(app_id, archive, output).await
+    }
+}
+
+pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
+    let mut client = RemoteCli::from_env()?;
+    if matches!(command, CommandLine::Register) {
+        return client.register().await;
+    }
+    client.login().await?;
+    match command {
+        CommandLine::Register => anyhow::bail!("registration must be run before login"),
+        CommandLine::Login => {
+            println!(
+                "Credentials verified for {}. CLI commands authenticate from .env each time.",
+                client.base_url
+            );
+            Ok(())
+        }
+        CommandLine::Apps => client.list_apps().await,
+        CommandLine::Init { url, name, package } => client.create_app(&url, &name, &package).await,
+        CommandLine::Verify { app_id } => client.verify_app(&app_id).await,
+        CommandLine::Build { app_id, output } => client.build(&app_id, output).await,
+        CommandLine::Icon { app_id, src } => {
+            validate_id(&app_id)?;
+            client
+                .upload_file(&format!("apps/{app_id}/icon"), "icon", &src)
+                .await?;
+            println!("Icon uploaded for {app_id}.");
+            Ok(())
+        }
+        CommandLine::Configure { app_id, file } => client.configure(&app_id, &file).await,
+        CommandLine::UploadMedia { app_id, name, src } => {
+            validate_id(&app_id)?;
+            validate_id(&name)?;
+            client
+                .upload_file(&format!("apps/{app_id}/media/{name}"), "image", &src)
+                .await?;
+            println!("Uploaded {name} for {app_id}.");
+            Ok(())
+        }
+        CommandLine::UploadOfflineSite { app_id, src } => {
+            validate_id(&app_id)?;
+            client
+                .upload_file(&format!("apps/{app_id}/offline-site"), "site", &src)
+                .await?;
+            println!("Offline site uploaded for {app_id}.");
+            Ok(())
+        }
+        CommandLine::UploadFirebase { app_id, src } => {
+            validate_id(&app_id)?;
+            client
+                .upload_file(&format!("apps/{app_id}/firebase"), "firebase", &src)
+                .await?;
+            println!("Firebase configuration uploaded for {app_id}.");
+            Ok(())
+        }
+    }
+}
+
+fn parse_server_url(value: &str) -> anyhow::Result<reqwest::Url> {
+    let mut url = reqwest::Url::parse(value).context("ALEX_SERVER_URL must be a valid URL")?;
+    let local_http =
+        url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
+    if (url.scheme() != "https" && !local_http)
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        anyhow::bail!("ALEX_SERVER_URL must be an HTTPS origin, such as https://alex.example.com");
+    }
+    url.set_path("/");
+    Ok(url)
+}
+
+fn session_cookie(response: &Response) -> anyhow::Result<String> {
+    let cookie = response
+        .headers()
+        .get(SET_COOKIE)
+        .and_then(|header| header.to_str().ok())
+        .and_then(|header| header.split(';').next())
+        .filter(|cookie| {
+            cookie.starts_with("alex_session=") && cookie.len() > "alex_session=".len()
+        })
+        .ok_or_else(|| anyhow!("A-LEX login response did not include a session cookie"))?;
+    Ok(cookie.to_owned())
+}
+
+async fn ensure_success(response: Response) -> anyhow::Result<Response> {
+    if response.status().is_success() {
+        return Ok(response);
+    }
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .context("could not read A-LEX API error response")?;
+    anyhow::bail!("A-LEX API returned {status}: {}", body.trim())
+}
+
+fn attachment_filename(response: &Response) -> anyhow::Result<String> {
+    let header = response
+        .headers()
+        .get(CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| anyhow!("A-LEX verification response omitted its file name"))?;
+    let filename = header
+        .split("filename=\"")
+        .nth(1)
+        .and_then(|value| value.split('"').next())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| anyhow!("A-LEX verification response had an invalid file name"))?;
+    if FsPath::new(filename)
+        .file_name()
+        .and_then(|name| name.to_str())
+        != Some(filename)
+    {
+        anyhow::bail!("A-LEX verification response contained an unsafe file name");
+    }
+    Ok(filename.to_owned())
+}
+
+fn validate_id(value: &str) -> anyhow::Result<()> {
+    if value.is_empty()
+        || value.len() > 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        anyhow::bail!("identifier must contain only letters, numbers, and hyphens");
+    }
+    Ok(())
+}
+
+fn value_string<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or("-")
+}
+
+fn merge_config(target: &mut Value, patch: Value) {
+    let Some(patch) = patch.as_object() else {
+        return;
+    };
+    for (key, value) in patch {
+        if value.is_object() && target.get(key).is_some_and(Value::is_object) {
+            merge_config(
+                target
+                    .get_mut(key)
+                    .expect("object presence was checked above"),
+                value.clone(),
+            );
+        } else {
+            target[key] = value.clone();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_url_requires_secure_root_origin() {
+        assert!(parse_server_url("https://alex.example.com").is_ok());
+        assert!(parse_server_url("http://localhost:8080").is_ok());
+        assert!(parse_server_url("http://alex.example.com").is_err());
+        assert!(parse_server_url("https://alex.example.com/path").is_err());
+    }
+
+    #[test]
+    fn identifiers_reject_path_segments() {
+        assert!(validate_id("b4c37e1d-5c3a-41f1-9d14").is_ok());
+        assert!(validate_id("../other-app").is_err());
+        assert!(validate_id("app/name").is_err());
+    }
+
+    #[test]
+    fn config_updates_merge_without_dropping_other_settings() {
+        let mut current = json!({
+            "splash":{"duration":1800},
+            "onboarding_settings":{"primary_color":"#5B4DFF"}
+        });
+        merge_config(
+            &mut current,
+            json!({"splash":{"show_text":true},"onboarding_settings":{"button_color":"#123456"}}),
+        );
+        assert_eq!(current["splash"]["duration"], 1800);
+        assert_eq!(current["splash"]["show_text"], true);
+        assert_eq!(current["onboarding_settings"]["primary_color"], "#5B4DFF");
+        assert_eq!(current["onboarding_settings"]["button_color"], "#123456");
+    }
+}

@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 pub(super) struct SiteMetadata {
     pub(super) title: String,

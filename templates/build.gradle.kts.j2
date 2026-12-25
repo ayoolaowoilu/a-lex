@@ -23,9 +23,11 @@ android {
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("../../keystores/{{ package }}.jks")
-            storePassword = "alex2026"
+            storePassword = System.getenv("ALEX_KEYSTORE_PASSWORD")
+                ?: error("ALEX_KEYSTORE_PASSWORD is not set")
             keyAlias = "alex"
-            keyPassword = "alex2026"
+            keyPassword = System.getenv("ALEX_KEYSTORE_PASSWORD")
+                ?: error("ALEX_KEYSTORE_PASSWORD is not set")
         }
     }
 

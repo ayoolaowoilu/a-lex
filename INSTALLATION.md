@@ -50,15 +50,32 @@ Run the same install command again to replace the binary with the latest release
 
 Intel macOS and Linux ARM binaries are not currently published.
 
-## Important: what the CLI does today
+## Configure the CLI
 
-The CLI currently connects directly to MySQL; it is not a website-login client and does not connect to a hosted A-LEX URL. Keep `DATABASE_URL` private and do not expose your database publicly just to use the CLI. For a Docker Compose deployment, run CLI commands inside the server container so they can use the server's database, Android SDK, and persistent volumes.
+Copy `.env.example` to `.env` in your working directory and set
+`ALEX_SERVER_URL`, `ALEX_EMAIL`, and `ALEX_PASSWORD`. The CLI authenticates
+through the hosted API; it does not require database access. Use the same
+account values on each computer to access shared app configuration.
 
-APK builds require JDK 17, Gradle, and Android SDK platform 34/build-tools 34.0.0. The supplied server Docker image includes these tools. A standalone downloaded binary does not include the Android SDK or database access.
+To build locally, install JDK 17, Gradle, Android SDK platform 34, and
+build-tools 34.0.0 on that computer. Set `ANDROID_HOME` or
+`ANDROID_SDK_ROOT`, sign in with `alex login`, and run
+`alex build --app-id "<APP_ID>"`. The APK is saved in the current directory;
+the generated project and signing keystore remain under `.alex/`. No APK is
+uploaded to the server.
+
+The build-input API requires an HTTPS public origin and secure session cookies.
+Set `ALEX_PUBLIC_URL=https://...` and `ALEX_COOKIE_SECURE=true` in the server
+environment. The HTTPS proxy must forward the matching `Host` header and set
+`X-Forwarded-Proto: https`; block direct internet access to the backend port.
+Private GitHub tokens are decrypted only for the authenticated owner’s local
+build-input response and are not written into the local project.
 
 ## Troubleshooting
 
 - **Release asset not found:** the installer requires a published GitHub release. Publish a `v*` tag and wait for the CLI release workflow to finish.
 - **`alex` is not recognized:** open a new terminal; check that `~/.local/bin` (Linux/macOS) or `%LOCALAPPDATA%\Programs\A-LEX` (Windows) is on `PATH`.
 - **Download checksum fails:** do not run the binary. Retry later or download the binary and `SHA256SUMS.txt` from the same release.
-- **CLI cannot connect to MySQL:** configure a private, reachable `DATABASE_URL`; for Compose, run the CLI inside its `alex` container instead of exposing MySQL publicly.
+- **CLI cannot connect:** check `ALEX_SERVER_URL` and ensure the hosted API is online.
+- **Build-input request is rejected:** configure the server's HTTPS public URL and secure cookie setting, then verify the website from the dashboard.
+- **Local build fails:** check JDK 17, Gradle, Android SDK platform 34/build-tools 34.0.0, and the SDK environment variable.

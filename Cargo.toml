@@ -10,27 +10,25 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.8", features = ["multipart"] }
-axum-extra = { version = "0.10", features = ["cookie"] }
-bcrypt = "0.17"
 clap = { version = "4", features = ["derive"] }
 dotenvy = "0.15"
 flate2 = "1"
-futures-util = "0.3"
+getrandom = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 minijinja = "2"
-qrcode = "0.14"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
-ring = "0.17"
-rust-embed = { version = "8", features = ["include-exclude"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
+roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "mysql", "chrono", "json", "macros"] }
+sha1 = "0.10"
+sha2 = "0.10"
+tar = "0.4"
 tokio = { version = "1", features = ["full"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
-tower-http = { version = "0.6", features = ["trace"] }
-uuid = { version = "1", features = ["v4", "serde"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+[features]
+default = ["local-build"]
+local-build = []
 
 [profile.release]
 lto = true
