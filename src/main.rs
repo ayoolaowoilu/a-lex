@@ -13,8 +13,10 @@ mod cli;
 mod cli_config;
 mod cli_remote;
 mod local_build;
+mod local_web;
 mod offline_utils;
 mod project_generation;
+mod terminal;
 mod toolchain;
 
 use cli::*;
@@ -26,7 +28,7 @@ async fn main() -> anyhow::Result<()> {
         if cli.command.is_some() {
             anyhow::bail!("`--web` cannot be combined with a CLI command");
         }
-        return cli_remote::open_web();
+        return local_web::open_web().await;
     }
     let Some(command) = cli.command else {
         Cli::command().print_help()?;

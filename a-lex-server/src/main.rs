@@ -12,6 +12,7 @@ use futures_util::{StreamExt, TryStreamExt};
 use image::{ImageFormat, imageops::FilterType};
 use reqwest::Client;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+#[cfg(test)]
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -46,6 +47,7 @@ use offline_utils::*;
 use project_generation::*;
 use site_metadata::*;
 
+#[cfg(test)]
 #[derive(RustEmbed)]
 #[folder = "../site/"]
 struct SiteAssets;
@@ -220,8 +222,7 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
         .route("/api/apps/{id}/firebase", post(upload_firebase))
         .route("/api/apps/{id}/verify", post(verify_app))
         .route("/api/apps/{id}/build-inputs", get(download_build_inputs))
-        .route("/static/{*path}", get(static_asset))
-        .fallback(get(page))
+        .fallback(api_not_found)
         .layer(DefaultBodyLimit::max(52 * 1024 * 1024))
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state);
@@ -229,60 +230,13 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    println!("A-LEX dashboard: http://{address}");
+    println!("A-LEX shared API: http://{address}");
     axum::serve(listener, app).await?;
     Ok(())
 }
 
-async fn page(uri: axum::http::Uri) -> Response {
-    if uri.path().starts_with("/api/") {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let requested = uri.path().trim_start_matches('/');
-    let filename = if requested.is_empty() {
-        "index.html"
-    } else if requested.ends_with('/') {
-        "index.html"
-    } else {
-        requested
-    };
-    match SiteAssets::get(filename) {
-        Some(file) => embedded_response(filename, file.data.into_owned()),
-        None => match SiteAssets::get("index.html") {
-            Some(file) => embedded_response("index.html", file.data.into_owned()),
-            None => StatusCode::NOT_FOUND.into_response(),
-        },
-    }
-}
-
-async fn static_asset(Path(path): Path<String>) -> Response {
-    let asset_path = format!("static/{path}");
-    match SiteAssets::get(&asset_path) {
-        Some(file) => embedded_response(&asset_path, file.data.into_owned()),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-fn embedded_response(path: &str, data: Vec<u8>) -> Response {
-    let mime = match FsPath::new(path)
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-    {
-        "html" => "text/html; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "js" => "text/javascript; charset=utf-8",
-        "svg" => "image/svg+xml",
-        "gif" => "image/gif",
-        "png" => "image/png",
-        "json" => "application/json",
-        _ => "application/octet-stream",
-    };
-    (
-        [(header::CONTENT_TYPE, HeaderValue::from_static(mime))],
-        Body::from(data),
-    )
-        .into_response()
+async fn api_not_found() -> impl IntoResponse {
+    (StatusCode::NOT_FOUND, Json(json!({"error":"not found"})))
 }
 
 async fn register(

@@ -245,20 +245,21 @@ impl RemoteCli {
             .context("could not retrieve local build inputs")?;
         let mut response = ensure_success(response).await?;
         let mut archive = Vec::new();
+        let mut progress = terminal::DownloadProgress::new(response.content_length());
         while let Some(chunk) = response.chunk().await? {
             if archive.len().saturating_add(chunk.len()) > 100 * 1024 * 1024 {
                 anyhow::bail!("build inputs exceed the 100 MB transfer limit");
             }
+            progress.update(chunk.len());
             archive.extend_from_slice(&chunk);
         }
+        progress.finish();
         local_build::build(app_id, archive, output).await
     }
 }
 
-pub(super) fn open_web() -> anyhow::Result<()> {
-    let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
-    webbrowser::open(base_url.as_str())
-        .context("could not open the A-LEX dashboard in your browser")
+pub(super) fn api_origin() -> anyhow::Result<reqwest::Url> {
+    parse_server_url(&cli_config::compiled_server_url()?)
 }
 
 pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
@@ -414,11 +415,34 @@ async fn ensure_success(response: Response) -> anyhow::Result<Response> {
         return Ok(response);
     }
     let status = response.status();
+    let url = response.url().to_string();
     let body = response
         .text()
         .await
         .context("could not read A-LEX API error response")?;
-    anyhow::bail!("A-LEX API returned {status}: {}", body.trim())
+    anyhow::bail!("{}", response_error(status, &url, &body))
+}
+
+fn response_error(status: reqwest::StatusCode, url: &str, body: &str) -> String {
+    if status == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+        return format!(
+            "A-LEX API returned {status} for {url}: {} (the deployed API does not accept this HTTP method for the requested endpoint; confirm the configured URL points to the API service and redeploy the matching server version)",
+            error_body(body)
+        );
+    }
+    format!(
+        "A-LEX API returned {status} for {url}: {}",
+        error_body(body)
+    )
+}
+
+fn error_body(body: &str) -> &str {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        "(empty response body)"
+    } else {
+        trimmed
+    }
 }
 
 fn attachment_filename(response: &Response) -> anyhow::Result<String> {
@@ -510,5 +534,26 @@ mod tests {
         assert_eq!(current["splash"]["show_text"], true);
         assert_eq!(current["onboarding_settings"]["primary_color"], "#5B4DFF");
         assert_eq!(current["onboarding_settings"]["button_color"], "#123456");
+    }
+
+    #[test]
+    fn method_not_allowed_errors_explain_empty_responses() {
+        let detail = response_error(
+            reqwest::StatusCode::METHOD_NOT_ALLOWED,
+            "https://api.example.test/api/login",
+            "",
+        );
+        assert!(detail.contains("A-LEX API returned 405 Method Not Allowed"));
+        assert!(detail.contains("/api/login"));
+        assert!(detail.contains("(empty response body)"));
+        assert!(detail.contains("configured URL points to the API service"));
+        assert_eq!(
+            response_error(
+                reqwest::StatusCode::BAD_REQUEST,
+                "https://api.example.test/api/login",
+                " rejected "
+            ),
+            "A-LEX API returned 400 Bad Request for https://api.example.test/api/login: rejected"
+        );
     }
 }

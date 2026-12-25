@@ -61,15 +61,21 @@ changing servers requires a new CLI release.
 Run `alex register` to create an account or `alex login` to sign in. The CLI
 prompts for your email and masks your password; it saves a session token
 locally, not the password. Run `alex logout` to clear the session. The CLI
-does not need direct database access. Run `alex --web` to open the configured
-dashboard in your browser without printing its address.
+does not need direct database access. Run `alex --web` to serve the dashboard
+locally on a loopback-only address and open it in your browser. The dashboard
+uses the configured shared HTTPS API for account and app data; the server does
+not host the dashboard. Keep the CLI running while using it and press Ctrl+C
+to stop the local server.
 
 No manual Java, Gradle, or Android SDK setup is needed. On the first
 `alex build`, A-LEX reuses compatible tools if available or downloads JDK 17,
 Gradle 8.9, Android SDK platform 34, and build-tools 34.0.0 under the user's
 home directory. The SDK manager displays Google's license terms for explicit
 acceptance. This first setup needs an interactive terminal, internet access,
-and substantial free disk space; later builds reuse the installed tools.
+and substantial free disk space; later builds reuse the installed tools. The
+CLI displays download progress for build inputs and toolchain archives. On
+Windows, allow network access if your firewall prompts; the CLI does not change
+PowerShell execution policy or firewall settings.
 
 Sign in with `alex login`, then run `alex build --app-id "<APP_ID>"`. The APK
 is saved in the current directory; the generated project and signing keystore

@@ -684,7 +684,11 @@ async fn download_verified(
     destination: &Path,
 ) -> anyhow::Result<()> {
     validate_https_url(url)?;
-    println!("Downloading {}...", destination.display());
+    let download_name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("toolchain archive");
+    println!("Downloading {download_name}...");
     let mut response = client
         .get(url)
         .timeout(Duration::from_secs(30 * 60))
@@ -702,8 +706,8 @@ async fn download_verified(
     let mut file = async_fs::File::create(destination).await?;
     let mut sha1 = Sha1::new();
     let mut sha256 = Sha256::new();
+    let mut progress = crate::terminal::DownloadProgress::new(response.content_length());
     let mut downloaded = 0u64;
-    let mut next_report = 64 * 1024 * 1024;
     while let Some(chunk) = response.chunk().await? {
         downloaded = downloaded
             .checked_add(chunk.len() as u64)
@@ -711,14 +715,12 @@ async fn download_verified(
         if downloaded > MAX_ARCHIVE_BYTES {
             anyhow::bail!("toolchain archive exceeds the 2 GB size limit");
         }
+        progress.update(chunk.len());
         sha1.update(&chunk);
         sha256.update(&chunk);
         file.write_all(&chunk).await?;
-        if downloaded >= next_report {
-            println!("Downloaded {} MB...", downloaded / (1024 * 1024));
-            next_report += 64 * 1024 * 1024;
-        }
     }
+    progress.finish();
     file.flush().await?;
     drop(file);
     let actual = match expected {

@@ -9,7 +9,7 @@ use super::*;
 pub(super) struct Cli {
     #[command(subcommand)]
     pub(super) command: Option<CommandLine>,
-    #[arg(long, help = "Open the A-LEX dashboard in your browser")]
+    #[arg(long, help = "Run the dashboard locally and open it in your browser")]
     pub(super) web: bool,
 }
 

@@ -4,7 +4,6 @@ WORKDIR /app
 COPY a-lex-server/Cargo.toml a-lex-server/Cargo.lock ./a-lex-server/
 COPY a-lex-server/src ./a-lex-server/src
 COPY src ./src
-COPY site ./site
 RUN cargo build --locked --release --manifest-path a-lex-server/Cargo.toml --bin alex-server
 
 RUN useradd --create-home --uid 10001 alex \

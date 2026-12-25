@@ -11,10 +11,11 @@
   <a href="https://github.com/ayoolaowoilu/a-lex/actions/workflows/cli-release.yml"><img alt="CLI build workflow" src="https://img.shields.io/github/actions/workflow/status/ayoolaowoilu/a-lex/cli-release.yml?branch=main&style=for-the-badge"></a>
 </p>
 
-A-LEX turns an existing website into a customizable Android app. Use its
-browser interface to manage app details, icons, splash screens, onboarding,
-notifications, and offline behavior; use the CLI to verify your website and
-build a signed APK locally. The APK and its signing keys stay on your computer.
+A-LEX turns an existing website into a customizable Android app. Use the CLI
+to open a dashboard served locally on your computer, manage shared app details,
+icons, splash screens, onboarding, notifications, and offline behavior, then
+build a signed APK locally. The shared server provides the API only; APKs and
+signing keys stay on your computer.
 
 ##  Install
 
@@ -48,7 +49,7 @@ command for its options, for example `alex build --help`.
 | `alex --help` | Show all commands and options. |
 | `alex <command> --help` | Show options for one command, e.g. `alex build --help`. |
 | `alex --version` | Print the installed version. |
-| `alex --web` | Open A-LEX in your browser. |
+| `alex --web` | Run the dashboard locally and open it in your browser. |
 | `alex register` | Create an account and sign in. |
 | `alex login` | Sign in to an existing account. |
 | `alex logout` | Clear the saved sign-in. |
@@ -86,7 +87,10 @@ To clear the saved sign-in:
 alex logout
 ```
 
-`alex --web` opens A-LEX in your browser. `alex register` asks for your email
+`alex --web` serves the dashboard from the CLI on a loopback-only local
+address, opens it in your browser, and keeps the terminal process running
+until you press Ctrl+C. Dashboard requests use the shared HTTPS API; account
+and app data remain shared. `alex register` asks for your email
 and a password (typed invisibly), creates an account, and signs in. Use
 `alex login` for an existing account; the password is not saved. A sign-in
 session is stored locally. `alex logout` clears it.
