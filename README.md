@@ -4,12 +4,19 @@
   <img src="site/static/logo.svg" alt="A-LEX logo" width="240">
 </p>
 
+<p align="center">
+  <a href="https://github.com/ayoolaowoilu/a-lex/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/ayoolaowoilu/a-lex?style=for-the-badge"></a>
+  <a href="https://github.com/ayoolaowoilu/a-lex/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ayoolaowoilu/a-lex?style=for-the-badge"></a>
+  <a href="./LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/github/license/ayoolaowoilu/a-lex?style=for-the-badge"></a>
+  <a href="https://github.com/ayoolaowoilu/a-lex/actions/workflows/cli-release.yml"><img alt="CLI build workflow" src="https://img.shields.io/github/actions/workflow/status/ayoolaowoilu/a-lex/cli-release.yml?branch=main&style=for-the-badge"></a>
+</p>
+
 A-LEX turns an existing website into a customizable Android app. Use its
 browser interface to manage app details, icons, splash screens, onboarding,
 notifications, and offline behavior; use the CLI to verify your website and
 build a signed APK locally. The APK and its signing keys stay on your computer.
 
-## Install
+##  Install
 
 Install the prebuilt CLI on Linux x86-64 or Apple Silicon macOS:
 
@@ -25,15 +32,37 @@ irm https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.ps
 
 The installers download the latest published release and verify its checksum. Rust and Cargo are not needed.
 
+| Platform | Supported architecture | Installer |
+| --- | --- | --- |
+| Linux | x86-64 | `install.sh` |
+| macOS | Apple Silicon (ARM64) | `install.sh` |
+| Windows | x86-64 | `install.ps1` |
 
-
-
-## Use the CLI
+##  Use the CLI
 
 Run `alex` or `alex --help` to see the command list. Add `--help` after a
 command for its options, for example `alex build --help`.
 
-### Open A-LEX and sign in
+| Command | Purpose |
+| --- | --- |
+| `alex --help` | Show all commands and options. |
+| `alex <command> --help` | Show options for one command, e.g. `alex build --help`. |
+| `alex --version` | Print the installed version. |
+| `alex --web` | Open A-LEX in your browser. |
+| `alex register` | Create an account and sign in. |
+| `alex login` | Sign in to an existing account. |
+| `alex logout` | Clear the saved sign-in. |
+| `alex apps` | List your apps and their IDs. |
+| `alex init --url URL --name NAME --package PACKAGE` | Create an app and save its verification file. |
+| `alex verify --app-id ID` | Check that the verification file is published on your website. |
+| `alex icon --app-id ID --src FILE` | Upload an app icon. |
+| `alex configure --app-id ID --file FILE` | Apply JSON app settings. |
+| `alex upload-media --app-id ID --name NAME --src FILE` | Upload splash or onboarding artwork. |
+| `alex upload-offline-site --app-id ID --src ZIP` | Upload a zipped offline website. |
+| `alex upload-firebase --app-id ID --src FILE` | Upload `google-services.json`. |
+| `alex build --app-id ID [--output FILE.apk]` | Build a signed APK locally. |
+
+### 🔐 Sign in
 
 ```sh
 alex --web
@@ -62,7 +91,7 @@ and a password (typed invisibly), creates an account, and signs in. Use
 `alex login` for an existing account; the password is not saved. A sign-in
 session is stored locally. `alex logout` clears it.
 
-### Find and create apps
+### 🆕 Find and create apps
 
 ```sh
 alex apps
@@ -74,7 +103,7 @@ alex verify --app-id "<APP_ID>"
 saves its ownership-verification file in the current directory. Upload that
 file unchanged to the root of the website, then run `alex verify`.
 
-### Configure app assets and settings
+### ⚙️ Configure app assets and settings
 
 ```sh
 alex icon --app-id "<APP_ID>" --src "icon.png"
@@ -169,7 +198,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
 You can also change the icon, splash screen, onboarding slides, notifications,
 and offline behavior in the app's browser interface.
 
-### Build an APK
+### 📦 Build an APK
 
 ```sh
 alex build --app-id "<APP_ID>"
@@ -183,12 +212,10 @@ platform 34, and build-tools 34.0.0 if they are not already installed. Review
 and accept the Android SDK license prompts. This setup needs an interactive
 terminal, internet access, and free disk space; later builds reuse the tools.
 
-`alex --version` prints the installed version. The installer supports Linux
-x86-64, Windows x86-64, and Apple Silicon macOS; Intel macOS and Linux ARM are
-not currently supported.
+Intel macOS and Linux ARM are not currently supported.
 
 
-## Use A-LEX Web
+## 🌐 Use A-LEX Web
 
 1. Start A-LEX with `alex --web`, choose **Get started**, and create an account. Sign in to return to your saved apps later.
 2. From **My Apps**, choose **New app**. Enter your app name, website URL, and Android package ID, such as `com.example.mysite`.
@@ -221,3 +248,17 @@ You can use a solid-color splash by turning off the background image. The splash
 4. Adjust the button style, corner radius, width, text size, labels, or position. Review the phone preview and save your onboarding changes.
 
 The button settings apply to the onboarding slides, not the splash screen.
+
+## 🤝 Contributing
+
+Bug reports, feature ideas, and pull requests are welcome. Read
+[CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request. Please
+follow the [Code of Conduct](./CODE_OF_CONDUCT.md), and include a clear
+description of the change and the checks you ran.
+
+For a vulnerability, follow [SECURITY.md](./SECURITY.md) instead of posting
+details publicly.
+
+## 📜 License
+
+A-LEX is licensed under the [Apache License 2.0](./LICENSE).

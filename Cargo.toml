@@ -3,6 +3,9 @@ name = "a-lex"
 version = "0.1.0"
 edition = "2024"
 default-run = "alex"
+description = "Turn websites into customizable Android apps from the command line"
+license = "Apache-2.0"
+repository = "https://github.com/ayoolaowoilu/a-lex"
 
 [[bin]]
 name = "alex"
