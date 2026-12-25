@@ -98,15 +98,27 @@ Before exposing a public service, replace the development signing-key policy in 
 
 ## Use the CLI
 
-Download the prebuilt CLI for your operating system: **[Download A-LEX CLI](ADD_CLI_DOWNLOAD_LINK_HERE)**. You do not need Rust or Cargo to run a release binary. To publish binaries, push a version tag such as `v0.2.0`; GitHub Actions builds Windows, Linux, and macOS releases.
+Install the latest CLI release:
 
-The CLI currently connects directly to MySQL; it is not yet a standalone client for a remote A-LEX URL. A release binary needs `DATABASE_URL`, and APK builds also need JDK/Android build tools. With the supplied Compose deployment, run CLI operations inside the server container so they inherit its database and Android SDK configuration:
+```sh
+curl -fsSL https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.sh | bash
+```
+
+On Windows, run this in PowerShell as your normal user:
+
+```powershell
+irm https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.ps1 | iex
+```
+
+See [INSTALLATION.md](./INSTALLATION.md) for manual downloads, supported platforms, and troubleshooting. Rust and Cargo are not required. New CLI binaries are published by pushing a version tag such as `v0.2.0`.
+
+The CLI currently connects directly to MySQL; it is not a website-login client and does not connect to a hosted A-LEX URL. Do not expose your database publicly for CLI access. For the supplied Compose deployment, run admin CLI commands inside the server container so they can use its database and Android SDK:
 
 ```sh
 docker compose exec alex ./target/release/alex init --url "https://example.com" --name "Example" --package com.example.site
 ```
 
-`init` prints the app ID and website ownership verification instructions. After publishing the verification file, use the CLI's `verify`, `icon`, and `build` operations. Set `ALEX_CLI_EMAIL` to your dashboard email if CLI-created apps should appear in your account.
+For normal users, signing in to the website is the supported way to manage apps and download their APK builds.
 
 ## Verification, builds, and saved files
 
