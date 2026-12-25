@@ -23,12 +23,6 @@ The installers download the latest published release and verify its checksum. Ru
 
 
 
-1. Open your app and select **Onboarding**.
-2. In the **Continue button** settings, choose **Primary color**, **Secondary color**, or **Custom color** from **Button color**. For a custom color, choose the color shown under **Custom button color**.
-3. Choose **Button text color** for solid buttons. **Outline** and **Text only** styles use the selected button color for their text and outline.
-4. Adjust the button style, corner radius, width, text size, labels, or position. Review the phone preview and save your onboarding changes.
-
-The button settings apply to the onboarding slides, not the splash screen.
 
 ## Use the CLI
 
@@ -190,7 +184,7 @@ x86-64, Windows x86-64, and Apple Silicon macOS; Intel macOS and Linux ARM are
 not currently supported.
 
 
-## Use A-LEX
+## Use A-LEX Web
 
 1. Start A-LEX with `alex --web`, choose **Get started**, and create an account. Sign in to return to your saved apps later.
 2. From **My Apps**, choose **New app**. Enter your app name, website URL, and Android package ID, such as `com.example.mysite`.
@@ -216,3 +210,10 @@ App settings are saved to your A-LEX account. APKs, generated projects, and sign
 You can use a solid-color splash by turning off the background image. The splash settings are saved with the app and applied to its next build.
 
 ## Customize the Continue button
+
+1. Open your app and select **Onboarding**.
+2. In the **Continue button** settings, choose **Primary color**, **Secondary color**, or **Custom color** from **Button color**. For a custom color, choose the color shown under **Custom button color**.
+3. Choose **Button text color** for solid buttons. **Outline** and **Text only** styles use the selected button color for their text and outline.
+4. Adjust the button style, corner radius, width, text size, labels, or position. Review the phone preview and save your onboarding changes.
+
+The button settings apply to the onboarding slides, not the splash screen.
