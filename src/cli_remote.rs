@@ -8,19 +8,11 @@ use reqwest::{
 struct RemoteCli {
     base_url: reqwest::Url,
     http: Client,
-    email: String,
-    password: String,
     cookie: Option<String>,
 }
 
 impl RemoteCli {
-    fn from_env() -> anyhow::Result<Self> {
-        let base_url = parse_server_url(
-            &env::var("ALEX_SERVER_URL")
-                .context("set ALEX_SERVER_URL in .env to the hosted A-LEX website URL")?,
-        )?;
-        let email = env::var("ALEX_EMAIL").context("set ALEX_EMAIL in .env")?;
-        let password = env::var("ALEX_PASSWORD").context("set ALEX_PASSWORD in .env")?;
+    fn new(base_url: reqwest::Url, cookie: Option<String>) -> anyhow::Result<Self> {
         let http = Client::builder()
             .user_agent("A-LEX CLI")
             .build()
@@ -28,9 +20,7 @@ impl RemoteCli {
         Ok(Self {
             base_url,
             http,
-            email,
-            password,
-            cookie: None,
+            cookie,
         })
     }
 
@@ -50,33 +40,37 @@ impl RemoteCli {
         Ok(request)
     }
 
-    async fn login(&mut self) -> anyhow::Result<()> {
+    async fn login(&self, email: &str, password: &str) -> anyhow::Result<String> {
         let response = self
             .http
             .post(self.endpoint("login")?)
-            .json(&json!({"email":self.email,"password":self.password}))
+            .json(&json!({"email":email,"password":password}))
             .send()
             .await
             .context("could not connect to the A-LEX website")?;
         let response = ensure_success(response).await?;
-        let cookie = session_cookie(&response)?;
-        self.cookie = Some(cookie);
-        Ok(())
+        session_cookie(&response)
     }
 
-    async fn register(&self) -> anyhow::Result<()> {
+    async fn register(&self, email: &str, password: &str) -> anyhow::Result<()> {
         let response = self
             .http
             .post(self.endpoint("register")?)
-            .json(&json!({"email":self.email,"password":self.password}))
+            .json(&json!({"email":email,"password":password}))
             .send()
             .await
             .context("could not connect to the A-LEX website")?;
         ensure_success(response).await?;
-        println!(
-            "Account registered for {}. Future CLI commands will sign in using ALEX_EMAIL and ALEX_PASSWORD.",
-            self.email
-        );
+        Ok(())
+    }
+
+    async fn logout(&self) -> anyhow::Result<()> {
+        let response = self
+            .request(Method::POST, "logout")?
+            .send()
+            .await
+            .context("could not sign out from the A-LEX website")?;
+        ensure_success(response).await?;
         Ok(())
     }
 
@@ -261,20 +255,24 @@ impl RemoteCli {
     }
 }
 
+pub(super) fn open_web() -> anyhow::Result<()> {
+    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    webbrowser::open(base_url.as_str())
+        .context("could not open the A-LEX dashboard in your browser")
+}
+
 pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
-    let mut client = RemoteCli::from_env()?;
-    if matches!(command, CommandLine::Register) {
-        return client.register().await;
-    }
-    client.login().await?;
     match command {
-        CommandLine::Register => anyhow::bail!("registration must be run before login"),
-        CommandLine::Login => {
-            println!(
-                "Credentials verified for {}. CLI commands authenticate from .env each time.",
-                client.base_url
-            );
-            Ok(())
+        CommandLine::Register => return register_account().await,
+        CommandLine::Login => return login_interactively().await,
+        CommandLine::Logout => return logout().await,
+        _ => {}
+    }
+
+    let client = authenticated_client()?;
+    match command {
+        CommandLine::Register | CommandLine::Login | CommandLine::Logout => {
+            unreachable!("authentication commands returned above")
         }
         CommandLine::Apps => client.list_apps().await,
         CommandLine::Init { url, name, package } => client.create_app(&url, &name, &package).await,
@@ -317,8 +315,70 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
     }
 }
 
+fn authenticated_client() -> anyhow::Result<RemoteCli> {
+    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let session = cli_config::load_session()?;
+    if session.server_url != base_url.as_str() {
+        anyhow::bail!(
+            "the API URL in server.txt changed; run `alex login` to sign in to this server"
+        );
+    }
+    RemoteCli::new(base_url, Some(session.cookie))
+}
+
+async fn login_interactively() -> anyhow::Result<()> {
+    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let email = cli_config::prompt_email()?;
+    let password = cli_config::prompt_password("Password: ")?;
+    let client = RemoteCli::new(base_url.clone(), None)?;
+    let cookie = client.login(&email, &password).await?;
+    cli_config::save_session(&cli_config::SavedSession {
+        server_url: base_url.to_string(),
+        cookie,
+    })?;
+    println!("Signed in as {email}.");
+    println!("Your password was not saved. Run `alex logout` to clear this session.");
+    Ok(())
+}
+
+async fn register_account() -> anyhow::Result<()> {
+    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let email = cli_config::prompt_email()?;
+    let password = cli_config::prompt_password("Password: ")?;
+    let confirmation = cli_config::prompt_password("Confirm password: ")?;
+    if password != confirmation {
+        anyhow::bail!("passwords do not match");
+    }
+    let client = RemoteCli::new(base_url.clone(), None)?;
+    client.register(&email, &password).await?;
+    let cookie = client.login(&email, &password).await?;
+    cli_config::save_session(&cli_config::SavedSession {
+        server_url: base_url.to_string(),
+        cookie,
+    })?;
+    println!("Account created and signed in as {email}.");
+    Ok(())
+}
+
+async fn logout() -> anyhow::Result<()> {
+    let Some(session) = cli_config::load_session_optional()? else {
+        println!("No saved A-LEX login.");
+        return Ok(());
+    };
+    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    if session.server_url == base_url.as_str() {
+        let client = RemoteCli::new(base_url, Some(session.cookie))?;
+        client.logout().await?;
+    } else {
+        println!("The saved session belongs to another server; it will only be cleared locally.");
+    }
+    cli_config::clear_session()?;
+    println!("Signed out.");
+    Ok(())
+}
+
 fn parse_server_url(value: &str) -> anyhow::Result<reqwest::Url> {
-    let mut url = reqwest::Url::parse(value).context("ALEX_SERVER_URL must be a valid URL")?;
+    let mut url = reqwest::Url::parse(value).context("server.txt must contain a valid API URL")?;
     let local_http =
         url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
     if (url.scheme() != "https" && !local_http)
@@ -329,7 +389,7 @@ fn parse_server_url(value: &str) -> anyhow::Result<reqwest::Url> {
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        anyhow::bail!("ALEX_SERVER_URL must be an HTTPS origin, such as https://alex.example.com");
+        anyhow::bail!("server.txt must contain an HTTPS origin, such as https://alex.example.com");
     }
     url.set_path("/");
     Ok(url)

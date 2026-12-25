@@ -36,7 +36,7 @@ release.
    - **Offline**: choose a GitHub site, upload a ZIP containing `index.html`, or edit the offline message.
 5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
 
-App settings are shared through your A-LEX account. Uploaded splash and onboarding images are compressed and stored in the server’s MySQL database by default. APKs, generated projects, and signing keystores remain on the laptop that builds them; they are not uploaded or shared between devices.
+App settings are shared through your A-LEX account. Images are stored on the server's persistent upload volume by default, not in MySQL. APKs, generated projects, and signing keystores remain on the laptop that builds them; they are not uploaded or shared between devices.
 
 ## Customize the splash screen
 
@@ -58,24 +58,32 @@ The button settings apply to the onboarding slides, not the splash screen.
 
 ## Use the CLI
 
-The CLI works from a local terminal and connects to the hosted A-LEX API. On
-each computer, copy `.env.example` to `.env` and set the same account and
-server URL:
+The CLI reads the non-secret API URL from `~/.alex/server.txt`. Put the API's
+HTTPS origin on its only non-empty line. On Windows, create
+`%USERPROFILE%\.alex\server.txt`; for example, in PowerShell:
 
-```sh
-cp .env.example .env
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.alex"
+Set-Content "$HOME\.alex\server.txt" "https://your-api.example.com"
 ```
 
-On Windows, copy the file with `Copy-Item .env.example .env` and edit `.env`.
-Keep this file private; it contains your account password.
+On Linux or macOS, run `mkdir -p ~/.alex` and
+`printf '%s\n' 'https://your-api.example.com' > ~/.alex/server.txt`. No CLI
+`.env` file is needed. Register or sign in interactively: the CLI masks your
+password while typing and never saves it. A session token is saved locally so
+you do not need to enter your password for every command. Use `alex logout` to
+clear the saved session.
 
-Register an account once, then sign in and list the apps shared by that account:
+Registering creates an account and signs in. For an existing account, use
+`alex login`; then use the CLI normally:
 
-```sh
+```text
 alex register
-alex login
 alex apps
 ```
+
+Open the A-LEX dashboard from the terminal with `alex --web`. It uses the URL
+in `~/.alex/server.txt` and opens your browser without printing the address.
 
 Create and verify an app:
 
@@ -92,18 +100,19 @@ Configuration and asset uploads are also available through `alex configure`,
 
 ## Local APK builds
 
-Install these tools on every computer that will build APKs:
+No separate Java, Gradle, or Android SDK setup is needed. The first
+`alex build` checks for compatible tools and reuses them if present. Otherwise
+it downloads JDK 17, Gradle 8.9, Android SDK platform 34, and build-tools
+34.0.0 into `~/.alex/toolchains/` (on Windows, under your user profile).
+These tools are reused by later builds.
 
-- JDK 17
-- Gradle (the CLI uses it to generate the Gradle 8.9 wrapper)
-- Android SDK platform 34 and build-tools 34.0.0
-
-Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` to the SDK directory. With the CLI
-configured as above, run `alex login`, then `alex build --app-id "<APP_ID>"`.
-The APK is saved in the current directory; generated projects and signing
-keystores and their password files are kept in `.alex/` under that directory.
-Back up `.alex/keystores/` securely if you need to preserve the same app
-signing identity.
+When Android SDK setup is needed, the SDK manager displays Google's license
+terms for you to review and accept. This first setup requires an interactive
+terminal, an internet connection, and substantial free disk space. The APK is
+saved in the current directory; generated projects and signing keystores and
+their password files are kept in `.alex/` under that directory. Back up
+`.alex/keystores/` securely if you need to preserve the same app signing
+identity.
 
 The build-input API is HTTPS-only, authenticates the app owner, and sends any
 decrypted private GitHub token only in the authenticated build-input response.
@@ -112,17 +121,19 @@ The CLI does not save that token in the generated project.
 ## Backend deployment
 
 The backend package and deployment files are in `a-lex-server/`. To start it
-from the repository root, copy `a-lex-server/.env.example` to `.env`, configure
-the database passwords and public URL, then run:
+locally from the repository root with Docker Compose, copy
+`a-lex-server/.env.example` to the repository-root `.env`, replace its
+placeholders, then run:
 
 ```sh
+cp a-lex-server/.env.example .env
 docker compose -f a-lex-server/compose.yaml up -d --build
 ```
 
 The server image does not include Gradle, an Android SDK, or APK volumes. It
 still needs an online API and durable database for shared accounts and app
-configuration; uploaded offline ZIPs and Firebase files use persistent
-filesystem storage, and images use MySQL by default. GitHub releases distribute
+configuration; uploaded images, offline ZIPs, and Firebase files use the
+persistent `alex_uploads` volume by default. GitHub releases distribute
 CLI binaries but do not host the API or its data. Deploy the API behind HTTPS,
 set `ALEX_PUBLIC_URL` to its public HTTPS origin, and keep
 `ALEX_COOKIE_SECURE=true`. The HTTPS reverse proxy must forward the matching
@@ -131,6 +142,13 @@ port directly to the internet. Older Docker deployments may retain an unused
 `alex_builds` volume; back it up and remove it manually if its historic APKs
 are no longer needed.
 
-`ALEX_IMAGE_STORAGE=mysql` is the default and stores compressed images in
-MySQL. Set it to `filesystem` only when the server has a durable upload volume;
-this option is server-side and does not provide browser IndexedDB storage.
+`ALEX_IMAGE_STORAGE=filesystem` keeps image files out of MySQL. Set it to
+`mysql` only if you specifically want images compressed into the database.
+This server-side option does not provide browser IndexedDB storage. Existing
+image blobs already in MySQL are not automatically migrated or deleted when
+you change the setting.
+
+The CLI does not need a `.env` file. The backend still needs database
+credentials and security settings; provide them through the hosting platform's
+environment settings when deploying. `a-lex-server/.env.example` is a template
+for local Docker Compose use, not a place to commit secrets.

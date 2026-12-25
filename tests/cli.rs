@@ -9,9 +9,11 @@ fn cli_help_lists_the_documented_commands() {
 
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).expect("CLI help should be valid UTF-8");
+    assert!(help.contains("--web"));
     for command in [
         "register",
         "login",
+        "logout",
         "apps",
         "init",
         "verify",
@@ -35,9 +37,6 @@ fn cli_help_lists_the_documented_commands() {
 fn build_requires_an_app_id() {
     let output = Command::new(env!("CARGO_BIN_EXE_alex"))
         .arg("build")
-        .env_remove("ALEX_SERVER_URL")
-        .env_remove("ALEX_EMAIL")
-        .env_remove("ALEX_PASSWORD")
         .output()
         .expect("alex build should run");
 

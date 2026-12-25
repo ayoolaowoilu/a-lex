@@ -52,17 +52,24 @@ Intel macOS and Linux ARM binaries are not currently published.
 
 ## Configure the CLI
 
-Copy `.env.example` to `.env` in your working directory and set
-`ALEX_SERVER_URL`, `ALEX_EMAIL`, and `ALEX_PASSWORD`. The CLI authenticates
-through the hosted API; it does not require database access. Use the same
-account values on each computer to access shared app configuration.
+Put the non-secret API HTTPS origin on the only non-empty line of
+`~/.alex/server.txt` (Windows: `%USERPROFILE%\.alex\server.txt`). Run
+`alex register` to create an account or `alex login` to sign in. The CLI
+prompts for your email and masks your password; it saves a session token
+locally, not the password. Run `alex logout` to clear the session. The CLI
+does not need a `.env` file or direct database access. Run `alex --web` to
+open the dashboard in your browser without printing its address.
 
-To build locally, install JDK 17, Gradle, Android SDK platform 34, and
-build-tools 34.0.0 on that computer. Set `ANDROID_HOME` or
-`ANDROID_SDK_ROOT`, sign in with `alex login`, and run
-`alex build --app-id "<APP_ID>"`. The APK is saved in the current directory;
-the generated project and signing keystore remain under `.alex/`. No APK is
-uploaded to the server.
+No manual Java, Gradle, or Android SDK setup is needed. On the first
+`alex build`, A-LEX reuses compatible tools if available or downloads JDK 17,
+Gradle 8.9, Android SDK platform 34, and build-tools 34.0.0 under the user's
+home directory. The SDK manager displays Google's license terms for explicit
+acceptance. This first setup needs an interactive terminal, internet access,
+and substantial free disk space; later builds reuse the installed tools.
+
+Sign in with `alex login`, then run `alex build --app-id "<APP_ID>"`. The APK
+is saved in the current directory; the generated project and signing keystore
+remain under `.alex/`. No APK is uploaded to the server.
 
 The build-input API requires an HTTPS public origin and secure session cookies.
 Set `ALEX_PUBLIC_URL=https://...` and `ALEX_COOKIE_SECURE=true` in the server
@@ -76,6 +83,6 @@ build-input response and are not written into the local project.
 - **Release asset not found:** the installer requires a published GitHub release. Publish a `v*` tag and wait for the CLI release workflow to finish.
 - **`alex` is not recognized:** open a new terminal; check that `~/.local/bin` (Linux/macOS) or `%LOCALAPPDATA%\Programs\A-LEX` (Windows) is on `PATH`.
 - **Download checksum fails:** do not run the binary. Retry later or download the binary and `SHA256SUMS.txt` from the same release.
-- **CLI cannot connect:** check `ALEX_SERVER_URL` and ensure the hosted API is online.
+- **CLI cannot connect:** check the URL in `~/.alex/server.txt` and ensure the hosted API is online.
 - **Build-input request is rejected:** configure the server's HTTPS public URL and secure cookie setting, then verify the website from the dashboard.
-- **Local build fails:** check JDK 17, Gradle, Android SDK platform 34/build-tools 34.0.0, and the SDK environment variable.
+- **Toolchain setup fails:** check that the first build is running in an interactive terminal, you have internet access and free disk space, and you accepted the Android SDK license prompts. A-LEX keeps its managed tools under `~/.alex/toolchains/` (under your user profile on Windows).

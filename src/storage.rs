@@ -18,7 +18,7 @@ pub(crate) enum ImageStorage {
 impl ImageStorage {
     pub(crate) fn from_env() -> anyhow::Result<Self> {
         match env::var("ALEX_IMAGE_STORAGE")
-            .unwrap_or_else(|_| "mysql".to_owned())
+            .unwrap_or_else(|_| "filesystem".to_owned())
             .to_ascii_lowercase()
             .as_str()
         {

@@ -24,7 +24,7 @@ services:
       - ../.env
     environment:
       ALEX_LISTEN: 0.0.0.0:8080
-      ALEX_IMAGE_STORAGE: ${ALEX_IMAGE_STORAGE:-mysql}
+      ALEX_IMAGE_STORAGE: ${ALEX_IMAGE_STORAGE:-filesystem}
     ports:
       - "127.0.0.1:${ALEX_PORT:-8080}:8080"
     volumes:

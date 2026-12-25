@@ -10,6 +10,7 @@ use std::{
 };
 
 mod cli;
+mod cli_config;
 mod cli_remote;
 mod local_build;
 mod offline_utils;
@@ -20,8 +21,13 @@ use cli::*;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    dotenvy::dotenv().ok();
     let cli = Cli::parse();
+    if cli.web {
+        if cli.command.is_some() {
+            anyhow::bail!("`--web` cannot be combined with a CLI command");
+        }
+        return cli_remote::open_web();
+    }
     let Some(command) = cli.command else {
         Cli::command().print_help()?;
         println!();

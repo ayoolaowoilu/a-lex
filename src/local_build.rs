@@ -128,7 +128,7 @@ pub(super) async fn build(
             Some(("ALEX_KEYSTORE_PASSWORD", &keystore_password)),
         )
         .await
-        .context("keytool failed; install JDK 17 and put keytool on PATH")?;
+        .context("keytool failed while generating the local signing keystore")?;
     }
 
     println!("Generating Gradle wrapper...");
@@ -140,7 +140,7 @@ pub(super) async fn build(
         None,
     )
     .await
-    .context("Gradle is required to generate the wrapper")?;
+    .context("could not generate the Gradle wrapper")?;
     println!("Building and signing the APK locally...");
     let wrapper = if cfg!(windows) {
         "gradlew.bat"
@@ -417,7 +417,10 @@ async fn prepare_offline_site(inputs: &BuildInputs, project: &FsPath) -> anyhow:
     Ok(())
 }
 
-async fn verify_apk_signature(apk: &FsPath, toolchain: &toolchain::Toolchain) -> anyhow::Result<()> {
+async fn verify_apk_signature(
+    apk: &FsPath,
+    toolchain: &toolchain::Toolchain,
+) -> anyhow::Result<()> {
     let apk = apk
         .to_str()
         .context("APK output path contains characters Gradle cannot read")?;

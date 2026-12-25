@@ -9,12 +9,15 @@ use super::*;
 pub(super) struct Cli {
     #[command(subcommand)]
     pub(super) command: Option<CommandLine>,
+    #[arg(long, help = "Open the A-LEX dashboard in your browser")]
+    pub(super) web: bool,
 }
 
 #[derive(Subcommand)]
 pub(super) enum CommandLine {
     Register,
     Login,
+    Logout,
     Apps,
     Init {
         #[arg(long)]
@@ -84,10 +87,10 @@ pub(super) fn print_cli_banner() {
         println!();
     }
     if color {
-        println!("\x1b[1;38;2;91;77;255m  WEBSITE  ->  ANDROID  BUILDER\x1b[0m");
+        println!("\x1b[1;38;2;91;77;255m  A-LEX  ANDROID APP BUILDER\x1b[0m");
         println!("\x1b[38;2;119;119;139m  Save your build. Ship with confidence.\x1b[0m");
     } else {
-        println!("  WEBSITE  ->  ANDROID  BUILDER");
+        println!("  A-LEX  ANDROID APP BUILDER");
         println!("  Save your build. Ship with confidence.");
     }
     println!();
