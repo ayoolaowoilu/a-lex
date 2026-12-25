@@ -112,15 +112,80 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
 ```
 
 - `icon` uploads an app icon image.
-- `configure` applies JSON settings from a file. It merges the provided
-  settings into the app's current configuration. For example:
+- `configure` applies settings from a JSON file. Create `settings.json` in a
+  text editor such as Notepad; save it as `settings.json`, not
+  `settings.json.txt`, in the folder where you run the command. Use double
+  quotes for keys and text, and do not add comments or trailing commas. It
+  merges the keys you provide into the app's current settings, so you can
+  include only the sections you want to change.
+
+  For example, this sets the splash duration and customizes the onboarding
+  button:
   ```json
   {
     "splash": {
-      "duration": 2500
-    }
+      "duration": 2500,
+      "image": true,
+      "image_source": "upload",
+      "show_site_icon": false,
+      "show_text": true
+    },
+    "onboarding_settings": {
+      "primary_color": "#5B4DFF",
+      "secondary_color": "#475569",
+      "background": "#FAF9FF",
+      "button_color_source": "custom",
+      "button_color": "#11AA88",
+      "button_text_color": "#FFFFFF",
+      "button_style": "filled",
+      "button_radius": 12,
+      "button_width": 70,
+      "button_text_size": 16,
+      "button_label": "Continue",
+      "finish_label": "Open app",
+      "button_x": 50,
+      "button_y": 88,
+      "show_skip": true,
+      "use_cards": true
+    },
+    "onboarding": [
+      {
+        "title": "Welcome",
+        "description": "Everything you need, in one place.",
+        "layout": "text",
+        "image": false,
+        "text_alignment": "center",
+        "card_color": "#FFFFFF",
+        "card_radius": 24,
+        "card_shadow": true
+      }
+    ]
   }
   ```
+
+  Save the file, then apply it to your app:
+  ```sh
+  alex configure --app-id "<APP_ID>" --file "settings.json"
+  ```
+
+  Colors use `#RRGGBB`. `button_color_source` can be `primary`, `secondary`,
+  or `custom`; `button_style` can be `filled`, `outline`, or `text`.
+  `button_width` is a percentage (25–100), `button_radius` is pixels (0–28),
+  and `button_text_size` is pixels (10–24). `button_x` and `button_y` position
+  the button as percentages across and down the screen. Splash `duration` is
+  milliseconds; use 1000–5000. To use an uploaded splash image, upload it with
+  `alex upload-media --app-id "<APP_ID>" --name splash --src "splash.png"`.
+  `image_source` can be `upload`, `site-logo`, or `site-hero`.
+
+  You can also define onboarding slides with an `onboarding` array containing
+  up to five objects. Each slide supports `title`, `description`, `layout`
+  (`text`, `image`, or `mixed`), `image` (`true` or `false`),
+  `image_fit` (`cover`, `contain`, or `fill`), `image_position` (`top`,
+  `center`, or `bottom`), `text_alignment` (`left`, `center`, or `right`),
+  `card_color`, `card_radius`, and `card_shadow`. For an image slide, set
+  `"image": true` and upload its image using the matching zero-based name,
+  such as `--name slide-0` for the first slide. Build the app again after
+  changing settings to include them in the next APK.
 - `upload-media` accepts `splash`, `site-logo`, `site-hero`, or `slide-0`
   through `slide-4` as the media name. Use the app's **Splash** or
   **Onboarding** tab to configure how the uploaded image is used.
