@@ -27,7 +27,7 @@ impl RemoteCli {
     fn endpoint(&self, path: &str) -> anyhow::Result<reqwest::Url> {
         let mut url = self.base_url.join("api/")?;
         url.path_segments_mut()
-            .map_err(|_| anyhow!("ALEX_SERVER_URL cannot be used as an API base URL"))?
+            .map_err(|_| anyhow!("the configured API origin cannot be used as an API base URL"))?
             .extend(path.split('/'));
         Ok(url)
     }
@@ -256,7 +256,7 @@ impl RemoteCli {
 }
 
 pub(super) fn open_web() -> anyhow::Result<()> {
-    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
     webbrowser::open(base_url.as_str())
         .context("could not open the A-LEX dashboard in your browser")
 }
@@ -316,18 +316,18 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
 }
 
 fn authenticated_client() -> anyhow::Result<RemoteCli> {
-    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
     let session = cli_config::load_session()?;
     if session.server_url != base_url.as_str() {
         anyhow::bail!(
-            "the API URL in server.txt changed; run `alex login` to sign in to this server"
+            "this CLI uses a different server than your saved session; run `alex logout`, then `alex login`"
         );
     }
     RemoteCli::new(base_url, Some(session.cookie))
 }
 
 async fn login_interactively() -> anyhow::Result<()> {
-    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
     let email = cli_config::prompt_email()?;
     let password = cli_config::prompt_password("Password: ")?;
     let client = RemoteCli::new(base_url.clone(), None)?;
@@ -342,7 +342,7 @@ async fn login_interactively() -> anyhow::Result<()> {
 }
 
 async fn register_account() -> anyhow::Result<()> {
-    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
     let email = cli_config::prompt_email()?;
     let password = cli_config::prompt_password("Password: ")?;
     let confirmation = cli_config::prompt_password("Confirm password: ")?;
@@ -365,7 +365,7 @@ async fn logout() -> anyhow::Result<()> {
         println!("No saved A-LEX login.");
         return Ok(());
     };
-    let base_url = parse_server_url(&cli_config::load_server_url()?)?;
+    let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
     if session.server_url == base_url.as_str() {
         let client = RemoteCli::new(base_url, Some(session.cookie))?;
         client.logout().await?;
@@ -378,7 +378,8 @@ async fn logout() -> anyhow::Result<()> {
 }
 
 fn parse_server_url(value: &str) -> anyhow::Result<reqwest::Url> {
-    let mut url = reqwest::Url::parse(value).context("server.txt must contain a valid API URL")?;
+    let mut url =
+        reqwest::Url::parse(value).context("the server URL embedded in this CLI is invalid")?;
     let local_http =
         url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
     if (url.scheme() != "https" && !local_http)
@@ -389,7 +390,7 @@ fn parse_server_url(value: &str) -> anyhow::Result<reqwest::Url> {
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        anyhow::bail!("server.txt must contain an HTTPS origin, such as https://alex.example.com");
+        anyhow::bail!("the embedded server URL must be an HTTPS origin");
     }
     url.set_path("/");
     Ok(url)

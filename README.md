@@ -58,21 +58,16 @@ The button settings apply to the onboarding slides, not the splash screen.
 
 ## Use the CLI
 
-The CLI reads the non-secret API URL from `~/.alex/server.txt`. Put the API's
-HTTPS origin on its only non-empty line. On Windows, create
-`%USERPROFILE%\.alex\server.txt`; for example, in PowerShell:
+The CLI release is preconfigured with the API origin in the repository-root
+`server.txt`; users do not need to set a server URL or create a CLI `.env`.
+Before building and publishing releases, the project maintainer must replace
+the placeholder there with the public HTTPS origin. That URL is embedded in
+the binary, so changing the server requires publishing a newly built CLI.
 
-```powershell
-New-Item -ItemType Directory -Force "$HOME\.alex"
-Set-Content "$HOME\.alex\server.txt" "https://your-api.example.com"
-```
-
-On Linux or macOS, run `mkdir -p ~/.alex` and
-`printf '%s\n' 'https://your-api.example.com' > ~/.alex/server.txt`. No CLI
-`.env` file is needed. Register or sign in interactively: the CLI masks your
-password while typing and never saves it. A session token is saved locally so
-you do not need to enter your password for every command. Use `alex logout` to
-clear the saved session.
+Register or sign in interactively: the CLI masks your password while typing
+and never saves it. A session token is saved locally so you do not need to
+enter your password for every command. Use `alex logout` to clear the saved
+session.
 
 Registering creates an account and signs in. For an existing account, use
 `alex login`; then use the CLI normally:
@@ -82,8 +77,8 @@ alex register
 alex apps
 ```
 
-Open the A-LEX dashboard from the terminal with `alex --web`. It uses the URL
-in `~/.alex/server.txt` and opens your browser without printing the address.
+Open the A-LEX dashboard from the terminal with `alex --web`. It opens the
+preconfigured server in your browser without printing the address.
 
 Create and verify an app:
 

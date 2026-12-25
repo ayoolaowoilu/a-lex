@@ -6,6 +6,8 @@ use std::{
     path::PathBuf,
 };
 
+const COMPILED_SERVER_URL: &str = include_str!("../server.txt");
+
 #[derive(Deserialize, Serialize)]
 pub(crate) struct SavedSession {
     pub server_url: String,
@@ -20,29 +22,20 @@ pub(crate) fn config_dir() -> anyhow::Result<PathBuf> {
     Ok(home.join(".alex"))
 }
 
-pub(crate) fn server_url_file() -> anyhow::Result<PathBuf> {
-    Ok(config_dir()?.join("server.txt"))
-}
-
-pub(crate) fn load_server_url() -> anyhow::Result<String> {
-    let path = server_url_file()?;
-    let content = std::fs::read_to_string(&path).with_context(|| {
-        format!(
-            "create {} and put your A-LEX API URL on its first line",
-            path.display()
-        )
-    })?;
-    let mut lines = content
+pub(crate) fn compiled_server_url() -> anyhow::Result<String> {
+    let mut lines = COMPILED_SERVER_URL
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty());
     let url = lines
         .next()
-        .ok_or_else(|| anyhow!("{} does not contain an API URL", path.display()))?;
+        .ok_or_else(|| anyhow!("project-root server.txt does not contain an API URL"))?;
     if lines.next().is_some() {
+        anyhow::bail!("project-root server.txt must contain exactly one non-empty API URL line");
+    }
+    if url == "https://replace-me.invalid" {
         anyhow::bail!(
-            "{} should contain exactly one non-empty API URL line",
-            path.display()
+            "the API URL is not configured; replace the placeholder in project-root server.txt and rebuild the CLI"
         );
     }
     Ok(url.to_owned())
