@@ -43,6 +43,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use uuid::Uuid;
 use zip::ZipArchive;
 
+mod storage;
+
+use storage::{ImageStorage, image_reference, load_image, store_image};
+
 const MAX_OFFLINE_UNPACKED_BYTES: u64 = 100 * 1024 * 1024;
 
 #[derive(RustEmbed)]
@@ -169,6 +173,7 @@ fn cli_verification_instructions(
 #[derive(Clone)]
 struct AppState {
     db: MySqlPool,
+    image_storage: ImageStorage,
     http: Client,
     build_events: broadcast::Sender<String>,
     build_logs: Arc<Mutex<HashMap<String, Vec<String>>>>,
@@ -324,7 +329,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         CommandLine::Icon { app_id, src } => {
-            save_icon(&state.db, &app_id, &src).await?;
+            save_icon(&state.db, state.image_storage, &app_id, &src).await?;
             println!("Icon saved.");
             Ok(())
         }
@@ -332,6 +337,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn make_state() -> anyhow::Result<(AppState, broadcast::Receiver<String>)> {
+    let image_storage = ImageStorage::from_env()?;
     let url =
         env::var("DATABASE_URL").unwrap_or_else(|_| "mysql://user:pass@localhost/alex".to_owned());
     let db = MySqlPoolOptions::new()
@@ -349,6 +355,7 @@ async fn make_state() -> anyhow::Result<(AppState, broadcast::Receiver<String>)>
     Ok((
         AppState {
             db,
+            image_storage,
             http,
             build_events,
             build_logs: Arc::new(Mutex::new(HashMap::new())),
@@ -363,6 +370,7 @@ async fn migrate(db: &MySqlPool) -> anyhow::Result<()> {
         "CREATE TABLE IF NOT EXISTS apps (id CHAR(36) PRIMARY KEY, user_id CHAR(36) NOT NULL, name VARCHAR(100) NOT NULL, package VARCHAR(255) NOT NULL, url VARCHAR(500) NOT NULL, verified TINYINT(1) DEFAULT 0, verify_token VARCHAR(255), verify_file VARCHAR(255), icon_path VARCHAR(500), config_json JSON, github_token_enc TEXT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users(id))",
         "CREATE TABLE IF NOT EXISTS builds (id CHAR(36) PRIMARY KEY, app_id CHAR(36) NOT NULL, apk_path VARCHAR(500), aab_path VARCHAR(500), qr_path VARCHAR(500), status ENUM('pending','building','success','failed') DEFAULT 'pending', error TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (app_id) REFERENCES apps(id))",
         "CREATE TABLE IF NOT EXISTS sessions (token CHAR(36) PRIMARY KEY, user_id CHAR(36) NOT NULL, expires_at TIMESTAMP NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)",
+        "CREATE TABLE IF NOT EXISTS app_images (app_id CHAR(36) NOT NULL, image_key VARCHAR(64) NOT NULL, compressed_data LONGBLOB NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (app_id,image_key), FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE)",
     ] {
         sqlx::query(sql).execute(db).await?;
     }
@@ -1020,14 +1028,19 @@ async fn download_site_image(candidate: &str, page_url: &reqwest::Url) -> anyhow
     Ok(bytes)
 }
 
-async fn save_site_image(bytes: &[u8], path: &FsPath, max_size: u32) -> anyhow::Result<()> {
+async fn save_site_image(
+    db: &MySqlPool,
+    storage: ImageStorage,
+    app_id: &str,
+    image_key: &str,
+    bytes: &[u8],
+    max_size: u32,
+) -> anyhow::Result<()> {
     let image = image::load_from_memory(bytes)?;
     let image = image.resize(max_size, max_size, FilterType::Lanczos3);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    image.save_with_format(path, ImageFormat::Png)?;
-    Ok(())
+    let mut output = Cursor::new(Vec::new());
+    image.write_to(&mut output, ImageFormat::Png)?;
+    store_image(db, storage, app_id, image_key, output.get_ref()).await
 }
 
 async fn sync_site_defaults(
@@ -1046,13 +1059,20 @@ async fn sync_site_defaults(
     let html = bounded_response_bytes(response, 2 * 1024 * 1024, "website HTML").await?;
     let html = String::from_utf8_lossy(&html);
     let metadata = parse_site_metadata(&html, &page_url);
-    let customization = PathBuf::from("uploads").join(app_id).join("customization");
-    let icon_path = customization.join("site-logo.png");
     let mut icon_saved = false;
     let mut icon_error = None;
     for candidate in &metadata.icon_urls {
         match download_site_image(candidate, &page_url).await {
-            Ok(bytes) => match save_site_image(&bytes, &icon_path, 1024).await {
+            Ok(bytes) => match save_site_image(
+                &state.db,
+                state.image_storage,
+                app_id,
+                "customization/site-logo.png",
+                &bytes,
+                1024,
+            )
+            .await
+            {
                 Ok(()) => {
                     icon_saved = true;
                     break;
@@ -1062,11 +1082,19 @@ async fn sync_site_defaults(
             Err(error) => icon_error = Some(error.to_string()),
         }
     }
-    let hero_path = customization.join("site-hero.png");
     let mut hero_saved = false;
     if let Some(hero_url) = metadata.hero_url.as_deref() {
         match download_site_image(hero_url, &page_url).await {
-            Ok(bytes) => match save_site_image(&bytes, &hero_path, 1600).await {
+            Ok(bytes) => match save_site_image(
+                &state.db,
+                state.image_storage,
+                app_id,
+                "customization/site-hero.png",
+                &bytes,
+                1600,
+            )
+            .await
+            {
                 Ok(()) => hero_saved = true,
                 Err(error) => icon_error = Some(error.to_string()),
             },
@@ -1098,7 +1126,13 @@ async fn sync_site_defaults(
     });
     sqlx::query("UPDATE apps SET config_json=?,icon_path=COALESCE(icon_path,?) WHERE id=?")
         .bind(config)
-        .bind(icon_saved.then(|| icon_path.to_string_lossy().to_string()))
+        .bind(
+            icon_saved
+                .then(|| {
+                    image_reference(state.image_storage, app_id, "customization/site-logo.png")
+                })
+                .transpose()?,
+        )
         .bind(app_id)
         .execute(&state.db)
         .await?;
@@ -1130,15 +1164,23 @@ async fn use_site_icon(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     own_app(&state.db, &headers, &id).await?;
-    let path = PathBuf::from("uploads")
-        .join(&id)
-        .join("customization")
-        .join("site-logo.png");
-    if !tokio::fs::try_exists(&path).await? {
+    if load_image(
+        &state.db,
+        state.image_storage,
+        &id,
+        "customization/site-logo.png",
+    )
+    .await?
+    .is_none()
+    {
         return Err(anyhow!("fetch website defaults before selecting its icon").into());
     }
     sqlx::query("UPDATE apps SET icon_path=? WHERE id=?")
-        .bind(path.to_string_lossy().to_string())
+        .bind(image_reference(
+            state.image_storage,
+            &id,
+            "customization/site-logo.png",
+        )?)
         .bind(id)
         .execute(&state.db)
         .await?;
@@ -1400,14 +1442,19 @@ async fn upload_icon(
             let data = field.bytes().await?;
             let image =
                 image::load_from_memory(&data).context("uploaded icon is not a supported image")?;
-            let directory = PathBuf::from("uploads").join(&id);
-            tokio::fs::create_dir_all(&directory).await?;
-            let path = directory.join("icon.png");
             let image = image.resize_to_fill(1024, 1024, FilterType::Lanczos3);
-            image.save_with_format(&path, ImageFormat::Png)?;
-            let path_string = path.to_string_lossy().to_string();
+            let mut output = Cursor::new(Vec::new());
+            image.write_to(&mut output, ImageFormat::Png)?;
+            store_image(
+                &state.db,
+                state.image_storage,
+                &id,
+                "icon.png",
+                output.get_ref(),
+            )
+            .await?;
             sqlx::query("UPDATE apps SET icon_path=? WHERE id=?")
-                .bind(path_string)
+                .bind(image_reference(state.image_storage, &id, "icon.png")?)
                 .bind(id)
                 .execute(&state.db)
                 .await?;
@@ -1424,11 +1471,25 @@ async fn get_icon(
 ) -> ApiResult<Response> {
     own_app(&state.db, &headers, &id).await?;
     let path: Option<String> = sqlx::query_scalar("SELECT icon_path FROM apps WHERE id=?")
-        .bind(id)
+        .bind(&id)
         .fetch_one(&state.db)
         .await?;
     let path = path.ok_or_else(|| anyhow!("app icon not found"))?;
-    let bytes = tokio::fs::read(path).await?;
+    let bytes = if let Some(image_key) = path.strip_prefix("mysql:") {
+        load_image(&state.db, state.image_storage, &id, image_key)
+            .await?
+            .ok_or_else(|| anyhow!("app icon not found"))?
+    } else {
+        let image_key = if path.ends_with("site-logo.png") {
+            "customization/site-logo.png"
+        } else {
+            "icon.png"
+        };
+        match load_image(&state.db, state.image_storage, &id, image_key).await? {
+            Some(bytes) => bytes,
+            None => tokio::fs::read(path).await?,
+        }
+    };
     Ok(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
 }
 
@@ -1471,11 +1532,18 @@ async fn upload_customization_media(
         image_data.ok_or_else(|| anyhow!("multipart form must include an image file"))?;
     let image =
         image::load_from_memory(&image_data).context("uploaded file is not a supported image")?;
-    let directory = PathBuf::from("uploads").join(&id).join("customization");
-    tokio::fs::create_dir_all(&directory).await?;
+    let mut output = Cursor::new(Vec::new());
     image
         .resize(1600, 1600, FilterType::Lanczos3)
-        .save_with_format(directory.join(&filename), ImageFormat::Png)?;
+        .write_to(&mut output, ImageFormat::Png)?;
+    store_image(
+        &state.db,
+        state.image_storage,
+        &id,
+        &format!("customization/{filename}"),
+        output.get_ref(),
+    )
+    .await?;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -1486,11 +1554,14 @@ async fn get_customization_media(
 ) -> ApiResult<Response> {
     own_app(&state.db, &headers, &id).await?;
     let filename = customization_media_name(&name)?;
-    let path = PathBuf::from("uploads")
-        .join(id)
-        .join("customization")
-        .join(filename);
-    let bytes = tokio::fs::read(path).await?;
+    let bytes = load_image(
+        &state.db,
+        state.image_storage,
+        &id,
+        &format!("customization/{filename}"),
+    )
+    .await?
+    .ok_or_else(|| anyhow!("customization image not found"))?;
     Ok(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
 }
 
@@ -2003,16 +2074,20 @@ fn escape_html(value: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-async fn save_icon(db: &MySqlPool, id: &str, source: &FsPath) -> anyhow::Result<()> {
+async fn save_icon(
+    db: &MySqlPool,
+    storage: ImageStorage,
+    id: &str,
+    source: &FsPath,
+) -> anyhow::Result<()> {
     let image = image::open(source)
         .context("could not read icon image")?
         .resize_to_fill(1024, 1024, FilterType::Lanczos3);
-    let directory = PathBuf::from("uploads").join(id);
-    tokio::fs::create_dir_all(&directory).await?;
-    let output = directory.join("icon.png");
-    image.save_with_format(&output, ImageFormat::Png)?;
+    let mut output = Cursor::new(Vec::new());
+    image.write_to(&mut output, ImageFormat::Png)?;
+    store_image(db, storage, id, "icon.png", output.get_ref()).await?;
     sqlx::query("UPDATE apps SET icon_path=? WHERE id=?")
-        .bind(output.to_string_lossy().to_string())
+        .bind(image_reference(storage, id, "icon.png")?)
         .bind(id)
         .execute(db)
         .await?;
@@ -2193,6 +2268,13 @@ async fn execute_build(state: &AppState, app_id: &str, build_id: &str) -> anyhow
     let config: Option<Value> = row.try_get("config_json")?;
     let icon_path: Option<String> = row.try_get("icon_path")?;
     let github_token_enc: Option<String> = row.try_get("github_token_enc")?;
+    let icon_data = match icon_path
+        .as_deref()
+        .and_then(|path| path.strip_prefix("mysql:"))
+    {
+        Some(image_key) => load_image(&state.db, state.image_storage, app_id, image_key).await?,
+        None => None,
+    };
     let project = PathBuf::from("projects").join(&package);
     let config = config.unwrap_or_else(|| json!({}));
     emit(state, build_id, "Preparing offline site...");
@@ -2207,8 +2289,15 @@ async fn execute_build(state: &AppState, app_id: &str, build_id: &str) -> anyhow
     .await?;
     emit(state, build_id, "Generating Android project...");
     render_android_project(&project, &name, &package, &url, config.clone()).await?;
-    copy_customization_media(app_id, &config, &project).await?;
-    generate_android_icons(icon_path.as_deref(), &project).await?;
+    copy_customization_media(&state.db, state.image_storage, app_id, &config, &project).await?;
+    generate_android_icons(
+        icon_path
+            .as_deref()
+            .filter(|path| !path.starts_with("mysql:")),
+        icon_data.as_deref(),
+        &project,
+    )
+    .await?;
     let firebase_path = PathBuf::from("uploads")
         .join(app_id)
         .join("google-services.json");
@@ -2500,14 +2589,23 @@ async fn download_qr(State(state): State<AppState>, Path(id): Path<String>) -> A
     Ok(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
 }
 
-async fn generate_android_icons(source: Option<&str>, project: &FsPath) -> anyhow::Result<()> {
+async fn generate_android_icons(
+    source: Option<&str>,
+    source_data: Option<&[u8]>,
+    project: &FsPath,
+) -> anyhow::Result<()> {
     let image = match source {
         Some(path) => image::open(path)?.resize_to_fill(1024, 1024, FilterType::Lanczos3),
-        None => image::DynamicImage::ImageRgba8(ImageBuffer::from_pixel(
-            1024,
-            1024,
-            Rgba([91, 77, 255, 255]),
-        )),
+        None => match source_data {
+            Some(bytes) => {
+                image::load_from_memory(bytes)?.resize_to_fill(1024, 1024, FilterType::Lanczos3)
+            }
+            None => image::DynamicImage::ImageRgba8(ImageBuffer::from_pixel(
+                1024,
+                1024,
+                Rgba([91, 77, 255, 255]),
+            )),
+        },
     };
     let base = project.join("app/src/main/res");
     for (density, size) in [
@@ -2893,11 +2991,12 @@ async fn render_android_project(
 }
 
 async fn copy_customization_media(
+    db: &MySqlPool,
+    storage: ImageStorage,
     app_id: &str,
     config: &Value,
     project: &FsPath,
 ) -> anyhow::Result<()> {
-    let source_dir = PathBuf::from("uploads").join(app_id).join("customization");
     let asset_dir = project.join("app/src/main/assets");
     tokio::fs::create_dir_all(&asset_dir).await?;
     let splash = config.get("splash").unwrap_or(&Value::Null);
@@ -2916,9 +3015,13 @@ async fn copy_customization_media(
         _ => anyhow::bail!("unknown splash image source"),
     };
     if splash_enabled {
-        copy_customization_file(
-            &source_dir.join(splash_source),
+        copy_stored_image(
+            db,
+            storage,
+            app_id,
+            &format!("customization/{splash_source}"),
             &asset_dir.join("splash.png"),
+            true,
             "Choose a website image or upload a splash image before building",
         )
         .await?;
@@ -2935,7 +3038,16 @@ async fn copy_customization_media(
         ),
         ("site-hero.png", false),
     ] {
-        copy_optional_customization_file(&source_dir, &asset_dir, filename, required).await?;
+        copy_stored_image(
+            db,
+            storage,
+            app_id,
+            &format!("customization/{filename}"),
+            &asset_dir.join(filename),
+            required,
+            "website icon is unavailable; fetch website defaults or upload an icon",
+        )
+        .await?;
     }
     for (index, slide) in config
         .get("onboarding")
@@ -2946,62 +3058,38 @@ async fn copy_customization_media(
         .enumerate()
     {
         let filename = format!("slide-{index}.png");
-        copy_customization_image(
-            &source_dir,
-            &asset_dir,
-            &filename,
-            slide.get("image").and_then(Value::as_bool).unwrap_or(false),
-            &format!("Upload an image for onboarding slide {}", index + 1),
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-async fn copy_optional_customization_file(
-    source_dir: &FsPath,
-    asset_dir: &FsPath,
-    filename: &str,
-    required: bool,
-) -> anyhow::Result<()> {
-    let source = source_dir.join(filename);
-    let destination = asset_dir.join(filename);
-    if tokio::fs::try_exists(&source).await? {
-        tokio::fs::copy(source, destination).await?;
-    } else if required {
-        anyhow::bail!("website icon is unavailable; fetch website defaults or upload an icon");
-    } else if tokio::fs::try_exists(&destination).await? {
-        tokio::fs::remove_file(destination).await?;
-    }
-    Ok(())
-}
-
-async fn copy_customization_file(
-    source: &FsPath,
-    destination: &FsPath,
-    missing_message: &str,
-) -> anyhow::Result<()> {
-    if !tokio::fs::try_exists(source).await? {
-        anyhow::bail!("{missing_message}");
-    }
-    tokio::fs::copy(source, destination).await?;
-    Ok(())
-}
-
-async fn copy_customization_image(
-    source_dir: &FsPath,
-    asset_dir: &FsPath,
-    filename: &str,
-    enabled: bool,
-    missing_message: &str,
-) -> anyhow::Result<()> {
-    let source = source_dir.join(filename);
-    let destination = asset_dir.join(filename);
-    if enabled {
-        if !tokio::fs::try_exists(&source).await? {
-            anyhow::bail!("{missing_message}");
+        let destination = asset_dir.join(&filename);
+        if slide.get("image").and_then(Value::as_bool).unwrap_or(false) {
+            copy_stored_image(
+                db,
+                storage,
+                app_id,
+                &format!("customization/{filename}"),
+                &destination,
+                true,
+                &format!("Upload an image for onboarding slide {}", index + 1),
+            )
+            .await?;
+        } else if tokio::fs::try_exists(&destination).await? {
+            tokio::fs::remove_file(destination).await?;
         }
-        tokio::fs::copy(source, destination).await?;
+    }
+    Ok(())
+}
+
+async fn copy_stored_image(
+    db: &MySqlPool,
+    storage: ImageStorage,
+    app_id: &str,
+    image_key: &str,
+    destination: &FsPath,
+    required: bool,
+    missing_message: &str,
+) -> anyhow::Result<()> {
+    if let Some(bytes) = load_image(db, storage, app_id, image_key).await? {
+        tokio::fs::write(destination, bytes).await?;
+    } else if required {
+        anyhow::bail!("{missing_message}");
     } else if tokio::fs::try_exists(&destination).await? {
         tokio::fs::remove_file(destination).await?;
     }

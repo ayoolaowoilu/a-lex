@@ -12,6 +12,7 @@ dependencies = [
  "bcrypt",
  "clap",
  "dotenvy",
+ "flate2",
  "futures-util",
  "image",
  "minijinja",

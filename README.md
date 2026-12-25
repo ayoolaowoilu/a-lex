@@ -8,6 +8,7 @@ A-LEX turns websites you control into signed Android WebView apps. Use the embed
 - MySQL 8 or compatible server.
 - For APK builds: JDK 17, Gradle on `PATH`, and Android SDK platform 34 with build-tools 34.0.0.
 - `keytool` from the JDK. `apksigner` is used for an additional signature check when available.
+- For container deployment, Docker Engine and the Docker Compose plugin. The supplied image installs the Android build tools for you.
 
 You can run the dashboard and manage app settings without Android build tools. Android tools are only required when you build an APK.
 
@@ -28,6 +29,7 @@ You can run the dashboard and manage app settings without Android build tools. A
    ALEX_LISTEN=127.0.0.1:8080
    ALEX_PUBLIC_URL=http://127.0.0.1:8080
    ALEX_COOKIE_SECURE=false
+   ALEX_IMAGE_STORAGE=mysql
    # Required only to save private GitHub tokens:
    # ALEX_GITHUB_ENCRYPTION_KEY=<64-hex-character-key>
    ```
@@ -74,37 +76,43 @@ For private GitHub repositories, create a fine-grained personal access token wit
 
 The **Product tour** link shows the GIF walkthrough. **Settings** shows the signed-in account and provides a logout action.
 
+## Host A-LEX and build APKs
+
+Deployment configuration lives at the repository root: [`Dockerfile`](./Dockerfile), [`compose.yaml`](./compose.yaml), [`.dockerignore`](./.dockerignore), and [`.env.example`](./.env.example). CLI release automation is in [`.github/workflows/cli-release.yml`](./.github/workflows/cli-release.yml).
+
+1. Copy `.env.example` to `.env`. Set unique, strong `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` values, and set `ALEX_PUBLIC_URL` to your HTTPS domain. If a database password contains URL-reserved characters, URL-encode it in `DATABASE_URL`.
+2. Put a TLS reverse proxy in front of A-LEX and proxy to `127.0.0.1:8080`. Keep the database port private.
+3. Build and start the server from the repository root:
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+   Compose starts MySQL and waits for it to become healthy before starting A-LEX. A-LEX creates and updates its tables, including `app_images`, automatically. View server output with `docker compose logs -f alex`.
+
+The container includes JDK 17, Gradle 8.9, Android SDK platform 34, build-tools 34.0.0, `keytool`, and `apksigner`—the dependencies needed by the APK pipeline. Gradle needs network access the first time it downloads Android project dependencies.
+
+Keep the Compose volumes `alex_mysql`, `alex_uploads`, `alex_projects`, `alex_builds`, and `alex_keystores`. They preserve the database, non-image uploads (Firebase JSON and offline ZIPs), generated projects, APK/QR outputs, and Android signing keys across container updates. Back up the database and all volumes, especially `alex_keystores`; losing a signing key prevents publishing updates under the same Android identity. Uploaded and fetched app images are resized to PNG, gzip-compressed, and stored in MySQL by default (`ALEX_IMAGE_STORAGE=mysql`). Set `ALEX_IMAGE_STORAGE=filesystem` to use image files under `uploads/<app-id>/` instead. Switching storage does not migrate existing files between backends.
+
+Before exposing a public service, replace the development signing-key policy in the source and protect the signing secret; the current build pipeline uses the development password `alex2026`. Keep `.env` private and retain the same `ALEX_GITHUB_ENCRYPTION_KEY` if users save private-repository tokens.
+
 ## Use the CLI
 
-Run commands from the repository directory with `cargo run --`. For example:
+Download the prebuilt CLI for your operating system: **[Download A-LEX CLI](ADD_CLI_DOWNLOAD_LINK_HERE)**. You do not need Rust or Cargo to run a release binary. To publish binaries, push a version tag such as `v0.2.0`; GitHub Actions builds Windows, Linux, and macOS releases.
+
+The CLI currently connects directly to MySQL; it is not yet a standalone client for a remote A-LEX URL. A release binary needs `DATABASE_URL`, and APK builds also need JDK/Android build tools. With the supplied Compose deployment, run CLI operations inside the server container so they inherit its database and Android SDK configuration:
 
 ```sh
-cargo run -- --help
-cargo run -- serve
-cargo run -- init --url "https://example.com" --name "Example" --package com.example.site
-# Use the app ID printed by init in the commands below:
-cargo run -- verify --app-id APP_ID
-cargo run -- icon --app-id APP_ID --src "logo.png"
-cargo run -- build --app-id APP_ID
+docker compose exec alex ./target/release/alex init --url "https://example.com" --name "Example" --package com.example.site
 ```
 
-`init` prints the new app ID and the exact verification URL, filename, and token to publish. After publishing the file, run `verify` and then `build`. The icon command accepts a source image and resizes it for Android launcher icons. Build progress is printed in the terminal. The CLI opens with a colored, 3D block-letter A-LEX logo when connected to a terminal, and uses an ASCII version when output is redirected.
-
-To use the CLI with apps visible in your website dashboard, first register on the website, then set `ALEX_CLI_EMAIL` in `.env` to that same account email before running CLI commands that create apps:
-
-```dotenv
-ALEX_CLI_EMAIL=you@example.com
-```
-
-If you leave `ALEX_CLI_EMAIL` unset, CLI-created apps are assigned to a separate local automation account (`alex-cli@localhost`). You can continue to verify and build those apps with the CLI, but they will not appear under your website account.
-
-To run a built executable instead, use `cargo build --release`, then run `target/release/alex` (Linux/macOS) or `target\\release\\alex.exe` (Windows) with the same subcommands. The `.env` file and MySQL database are still required.
+`init` prints the app ID and website ownership verification instructions. After publishing the verification file, use the CLI's `verify`, `icon`, and `build` operations. Set `ALEX_CLI_EMAIL` to your dashboard email if CLI-created apps should appear in your account.
 
 ## Verification, builds, and saved files
 
 Each app has a generated `alex-verify-<token>.txt` ownership file. A-LEX requests that file from the app website and compares its response body to the exact token. Ownership is checked again immediately before every build. If the file is removed or changed, the app is marked unverified and the build is blocked until verification succeeds again.
 
-Generated Android projects are written to `projects/<package>/`. Uploaded icons, splash/onboarding images, and Firebase configuration are stored under `uploads/`, signed APKs and QR images under `builds/`, and reusable signing keystores under `keystores/`. Back up `keystores/` securely: losing a key prevents publishing updates under the same Android identity. This initial version uses the development keystore password `alex2026`; replace the development signing-key policy and protect secrets before distributing apps publicly.
+Generated Android projects are written to `projects/<package>/`. Uploaded images are gzip-compressed in MySQL by default; Firebase configuration and offline-site ZIPs are stored under `uploads/`. Signed APKs and QR images are stored under `builds/`, and reusable signing keystores under `keystores/`. Back up `keystores/` securely: losing a key prevents publishing updates under the same Android identity. This initial version uses the development keystore password `alex2026`; replace the development signing-key policy and protect secrets before distributing apps publicly.
 
 Dashboard build output is streamed live using Server-Sent Events. Firebase Android configuration is checked against the app’s package and included in the generated project. Sending push notifications from the A-LEX server is not enabled; that requires Firebase service-account credentials.
 

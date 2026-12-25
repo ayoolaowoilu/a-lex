@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-alex}
+      MYSQL_USER: ${MYSQL_USER:-alex}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - alex_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  alex:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ALEX_LISTEN: 0.0.0.0:8080
+      ALEX_IMAGE_STORAGE: ${ALEX_IMAGE_STORAGE:-mysql}
+    ports:
+      - "127.0.0.1:${ALEX_PORT:-8080}:8080"
+    volumes:
+      - alex_uploads:/app/uploads
+      - alex_projects:/app/projects
+      - alex_builds:/app/builds
+      - alex_keystores:/app/keystores
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  alex_mysql:
+  alex_uploads:
+  alex_projects:
+  alex_builds:
+  alex_keystores:

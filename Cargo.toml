@@ -15,6 +15,7 @@ axum-extra = { version = "0.10", features = ["cookie"] }
 bcrypt = "0.17"
 clap = { version = "4", features = ["derive"] }
 dotenvy = "0.15"
+flate2 = "1"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 minijinja = "2"
