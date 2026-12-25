@@ -1,5 +1,9 @@
 # A-LEX
 
+<p align="center">
+  <img src="site/static/logo.svg" alt="A-LEX logo" width="240">
+</p>
+
 A-LEX turns an existing website into a customizable Android app. Use its
 browser interface to manage app details, icons, splash screens, onboarding,
 notifications, and offline behavior; use the CLI to verify your website and
