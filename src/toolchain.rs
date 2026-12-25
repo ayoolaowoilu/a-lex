@@ -590,11 +590,11 @@ fn command_line_tools_package(
                 continue;
             };
             let value = checksum_node.text().unwrap_or_default().trim().to_owned();
-            let checksum = match checksum_node.attribute("type") {
-                Some("sha1") if is_hex_digest(&value, 40) => {
+            let checksum = match (checksum_node.attribute("type"), value.len()) {
+                (Some("sha1"), 40) | (None, 40) if is_hex_digest(&value, 40) => {
                     Checksum::Sha1(value.to_ascii_lowercase())
                 }
-                Some("sha256") if is_hex_digest(&value, 64) => {
+                (Some("sha256"), 64) | (None, 64) if is_hex_digest(&value, 64) => {
                     Checksum::Sha256(value.to_ascii_lowercase())
                 }
                 _ => continue,
@@ -919,6 +919,33 @@ mod tests {
             "https://dl.google.com/android/repository/commandlinetools-win-123_latest.zip"
         );
         assert!(matches!(checksum, Checksum::Sha256(_)));
+    }
+
+    #[test]
+    fn command_line_tools_accept_official_repository_checksum_without_type_attribute() {
+        let xml = r#"
+            <sdk:sdk-repository xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/01">
+              <remotePackage path="cmdline-tools;latest">
+                <archives>
+                  <archive>
+                    <complete>
+                      <checksum>967ec3b35648fec8bb5720e2745b04073767a1ce</checksum>
+                      <url>commandlinetools-win-17093898_latest.zip</url>
+                    </complete>
+                    <host-os>windows</host-os>
+                  </archive>
+                </archives>
+              </remotePackage>
+            </sdk:sdk-repository>
+        "#;
+        let (url, checksum) = command_line_tools_package(xml, OperatingSystem::Windows).unwrap();
+        assert_eq!(
+            url,
+            "https://dl.google.com/android/repository/commandlinetools-win-17093898_latest.zip"
+        );
+        assert!(
+            matches!(checksum, Checksum::Sha1(value) if value == "967ec3b35648fec8bb5720e2745b04073767a1ce")
+        );
     }
 
     #[test]
