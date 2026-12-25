@@ -11,7 +11,6 @@
   <a href="https://github.com/ayoolaowoilu/a-lex/actions/workflows/cli-release.yml"><img alt="CLI build workflow" src="https://img.shields.io/github/actions/workflow/status/ayoolaowoilu/a-lex/cli-release.yml?branch=main&style=for-the-badge"></a>
 </p>
 
-
 A-LEX turns an existing website into a customizable Android app. Use the CLI
 to open a dashboard served locally on your computer, manage shared app details,
 icons, splash screens, onboarding, notifications, and offline behavior, then
