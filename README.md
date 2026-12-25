@@ -1,5 +1,10 @@
 # A-LEX
 
+A-LEX turns an existing website into a customizable Android app. Use its
+browser interface to manage app details, icons, splash screens, onboarding,
+notifications, and offline behavior; use the CLI to verify your website and
+build a signed APK locally. The APK and its signing keys stay on your computer.
+
 ## Install
 
 Install the prebuilt CLI on Linux x86-64 or Apple Silicon macOS:
@@ -16,15 +21,9 @@ irm https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.ps
 
 The installers download the latest published release and verify its checksum. Rust and Cargo are not needed.
 
-The release workflow builds the three CLI binaries when code is pushed to
-`main`. To publish downloadable release assets for the installers, update the
-version in `Cargo.toml`, create a matching `v` tag (for example `v0.1.1`), and
-push that tag. GitHub Actions attaches the binaries and `SHA256SUMS.txt` to the
-release.
-
 ## Use A-LEX
 
-1. Open your A-LEX website, choose **Get started**, and create an account. Sign in to return to your saved apps later.
+1. Start A-LEX with `alex --web`, choose **Get started**, and create an account. Sign in to return to your saved apps later.
 2. From **My Apps**, choose **New app**. Enter your app name, website URL, and Android package ID, such as `com.example.mysite`.
 3. Open the **Verification** tab and download the verification file. Put it unchanged in your website’s root at the displayed URL, then select **Check now**.
 4. Customize your app in its tabs:
@@ -36,7 +35,7 @@ release.
    - **Offline**: choose a GitHub site, upload a ZIP containing `index.html`, or edit the offline message.
 5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
 
-App settings are shared through your A-LEX account. Images are stored on the server's persistent upload volume by default, not in MySQL. APKs, generated projects, and signing keystores remain on the laptop that builds them; they are not uploaded or shared between devices.
+App settings are saved to your A-LEX account. APKs, generated projects, and signing keystores stay on the computer that builds them.
 
 ## Customize the splash screen
 
@@ -58,92 +57,94 @@ The button settings apply to the onboarding slides, not the splash screen.
 
 ## Use the CLI
 
-The CLI release is preconfigured with the API origin in the repository-root
-`server.txt`; users do not need to set a server URL or create a CLI `.env`.
-Before building and publishing releases, the project maintainer must replace
-the placeholder there with the public HTTPS origin. That URL is embedded in
-the binary, so changing the server requires publishing a newly built CLI.
+Run `alex` or `alex --help` to see the command list. Add `--help` after a
+command for its options, for example `alex build --help`.
 
-Register or sign in interactively: the CLI masks your password while typing
-and never saves it. A session token is saved locally so you do not need to
-enter your password for every command. Use `alex logout` to clear the saved
-session.
-
-Registering creates an account and signs in. For an existing account, use
-`alex login`; then use the CLI normally:
-
-```text
-alex register
-alex apps
-```
-
-Open the A-LEX dashboard from the terminal with `alex --web`. It opens the
-preconfigured server in your browser without printing the address.
-
-Create and verify an app:
+### Open A-LEX and sign in
 
 ```sh
+alex --web
+```
+
+First time using A-LEX:
+
+```sh
+alex register
+```
+
+For an existing account:
+
+```sh
+alex login
+```
+
+To clear the saved sign-in:
+
+```sh
+alex logout
+```
+
+`alex --web` opens A-LEX in your browser. `alex register` asks for your email
+and a password (typed invisibly), creates an account, and signs in. Use
+`alex login` for an existing account; the password is not saved. A sign-in
+session is stored locally. `alex logout` clears it.
+
+### Find and create apps
+
+```sh
+alex apps
 alex init --url "https://example.com" --name "Example" --package com.example.site
 alex verify --app-id "<APP_ID>"
 ```
 
-`init` saves the website-ownership verification file in the current directory.
-Publish it unchanged at the root of the website before running `verify`.
-Configuration and asset uploads are also available through `alex configure`,
-`alex icon`, `alex upload-media`, `alex upload-offline-site`, and
-`alex upload-firebase`; use `alex --help` for their arguments.
+`alex apps` lists your apps and their IDs. `alex init` creates an app and
+saves its ownership-verification file in the current directory. Upload that
+file unchanged to the root of the website, then run `alex verify`.
 
-## Local APK builds
-
-No separate Java, Gradle, or Android SDK setup is needed. The first
-`alex build` checks for compatible tools and reuses them if present. Otherwise
-it downloads JDK 17, Gradle 8.9, Android SDK platform 34, and build-tools
-34.0.0 into `~/.alex/toolchains/` (on Windows, under your user profile).
-These tools are reused by later builds.
-
-When Android SDK setup is needed, the SDK manager displays Google's license
-terms for you to review and accept. This first setup requires an interactive
-terminal, an internet connection, and substantial free disk space. The APK is
-saved in the current directory; generated projects and signing keystores and
-their password files are kept in `.alex/` under that directory. Back up
-`.alex/keystores/` securely if you need to preserve the same app signing
-identity.
-
-The build-input API is HTTPS-only, authenticates the app owner, and sends any
-decrypted private GitHub token only in the authenticated build-input response.
-The CLI does not save that token in the generated project.
-
-## Backend deployment
-
-The backend package and deployment files are in `a-lex-server/`. To start it
-locally from the repository root with Docker Compose, copy
-`a-lex-server/.env.example` to the repository-root `.env`, replace its
-placeholders, then run:
+### Configure app assets and settings
 
 ```sh
-cp a-lex-server/.env.example .env
-docker compose -f a-lex-server/compose.yaml up -d --build
+alex icon --app-id "<APP_ID>" --src "icon.png"
+alex configure --app-id "<APP_ID>" --file "settings.json"
+alex upload-media --app-id "<APP_ID>" --name splash --src "splash.png"
+alex upload-offline-site --app-id "<APP_ID>" --src "offline-site.zip"
+alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
 ```
 
-The server image does not include Gradle, an Android SDK, or APK volumes. It
-still needs an online API and durable database for shared accounts and app
-configuration; uploaded images, offline ZIPs, and Firebase files use the
-persistent `alex_uploads` volume by default. GitHub releases distribute
-CLI binaries but do not host the API or its data. Deploy the API behind HTTPS,
-set `ALEX_PUBLIC_URL` to its public HTTPS origin, and keep
-`ALEX_COOKIE_SECURE=true`. The HTTPS reverse proxy must forward the matching
-`Host` header and set `X-Forwarded-Proto: https`; do not expose the backend
-port directly to the internet. Older Docker deployments may retain an unused
-`alex_builds` volume; back it up and remove it manually if its historic APKs
-are no longer needed.
+- `icon` uploads an app icon image.
+- `configure` applies JSON settings from a file. It merges the provided
+  settings into the app's current configuration. For example:
+  ```json
+  {
+    "splash": {
+      "duration": 2500
+    }
+  }
+  ```
+- `upload-media` accepts `splash`, `site-logo`, `site-hero`, or `slide-0`
+  through `slide-4` as the media name. Use the app's **Splash** or
+  **Onboarding** tab to configure how the uploaded image is used.
+- `upload-offline-site` uploads a ZIP containing a static website with an
+  `index.html` file.
+- `upload-firebase` uploads the app's `google-services.json` file.
 
-`ALEX_IMAGE_STORAGE=filesystem` keeps image files out of MySQL. Set it to
-`mysql` only if you specifically want images compressed into the database.
-This server-side option does not provide browser IndexedDB storage. Existing
-image blobs already in MySQL are not automatically migrated or deleted when
-you change the setting.
+You can also change the icon, splash screen, onboarding slides, notifications,
+and offline behavior in the app's browser interface.
 
-The CLI does not need a `.env` file. The backend still needs database
-credentials and security settings; provide them through the hosting platform's
-environment settings when deploying. `a-lex-server/.env.example` is a template
-for local Docker Compose use, not a place to commit secrets.
+### Build an APK
+
+```sh
+alex build --app-id "<APP_ID>"
+alex build --app-id "<APP_ID>" --output "my-app.apk"
+```
+
+The app must be verified before building. The APK is saved in the current
+directory; generated project files and signing keys stay on that computer.
+The first build automatically downloads JDK 17, Gradle 8.9, Android SDK
+platform 34, and build-tools 34.0.0 if they are not already installed. Review
+and accept the Android SDK license prompts. This setup needs an interactive
+terminal, internet access, and free disk space; later builds reuse the tools.
+
+`alex --version` prints the installed version. The installer supports Linux
+x86-64, Windows x86-64, and Apple Silicon macOS; Intel macOS and Linux ARM are
+not currently supported.
