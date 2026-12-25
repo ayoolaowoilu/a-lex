@@ -21,32 +21,7 @@ irm https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.ps
 
 The installers download the latest published release and verify its checksum. Rust and Cargo are not needed.
 
-## Use A-LEX
 
-1. Start A-LEX with `alex --web`, choose **Get started**, and create an account. Sign in to return to your saved apps later.
-2. From **My Apps**, choose **New app**. Enter your app name, website URL, and Android package ID, such as `com.example.mysite`.
-3. Open the **Verification** tab and download the verification file. Put it unchanged in your website’s root at the displayed URL, then select **Check now**.
-4. Customize your app in its tabs:
-   - **Overview**: edit the app name, website URL, or package ID.
-   - **Icon**: use your website favicon or upload a square PNG or JPEG.
-   - **Splash**: see [Customize the splash screen](#customize-the-splash-screen).
-   - **Onboarding**: create up to five welcome slides and [customize the Continue button](#customize-the-continue-button).
-   - **Notifications**: add the Firebase configuration file for your app if you use Firebase.
-   - **Offline**: choose a GitHub site, upload a ZIP containing `index.html`, or edit the offline message.
-5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
-
-App settings are saved to your A-LEX account. APKs, generated projects, and signing keystores stay on the computer that builds them.
-
-## Customize the splash screen
-
-1. Open your app and select **Splash**.
-2. Select **Refresh website defaults** to fetch the website title, favicon, and social preview image. Choose one of the fetched images from **Background image**, or choose **Upload a splash image** and select a PNG, JPG, or WebP file (up to 10 MB).
-3. Turn **Show background image** on or off. You can also independently enable **Overlay fetched website icon** and **Show website title**.
-4. Adjust **Time on screen**, check the live preview, and select **Save splash screen**.
-
-You can use a solid-color splash by turning off the background image. The splash settings are saved with the app and applied to its next build.
-
-## Customize the Continue button
 
 1. Open your app and select **Onboarding**.
 2. In the **Continue button** settings, choose **Primary color**, **Secondary color**, or **Custom color** from **Button color**. For a custom color, choose the color shown under **Custom button color**.
@@ -213,3 +188,31 @@ terminal, internet access, and free disk space; later builds reuse the tools.
 `alex --version` prints the installed version. The installer supports Linux
 x86-64, Windows x86-64, and Apple Silicon macOS; Intel macOS and Linux ARM are
 not currently supported.
+
+
+## Use A-LEX
+
+1. Start A-LEX with `alex --web`, choose **Get started**, and create an account. Sign in to return to your saved apps later.
+2. From **My Apps**, choose **New app**. Enter your app name, website URL, and Android package ID, such as `com.example.mysite`.
+3. Open the **Verification** tab and download the verification file. Put it unchanged in your website’s root at the displayed URL, then select **Check now**.
+4. Customize your app in its tabs:
+   - **Overview**: edit the app name, website URL, or package ID.
+   - **Icon**: use your website favicon or upload a square PNG or JPEG.
+   - **Splash**: see [Customize the splash screen](#customize-the-splash-screen).
+   - **Onboarding**: create up to five welcome slides and [customize the Continue button](#customize-the-continue-button).
+   - **Notifications**: add the Firebase configuration file for your app if you use Firebase.
+   - **Offline**: choose a GitHub site, upload a ZIP containing `index.html`, or edit the offline message.
+5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
+
+App settings are saved to your A-LEX account. APKs, generated projects, and signing keystores stay on the computer that builds them.
+
+## Customize the splash screen
+
+1. Open your app and select **Splash**.
+2. Select **Refresh website defaults** to fetch the website title, favicon, and social preview image. Choose one of the fetched images from **Background image**, or choose **Upload a splash image** and select a PNG, JPG, or WebP file (up to 10 MB).
+3. Turn **Show background image** on or off. You can also independently enable **Overlay fetched website icon** and **Show website title**.
+4. Adjust **Time on screen**, check the live preview, and select **Save splash screen**.
+
+You can use a solid-color splash by turning off the background image. The splash settings are saved with the app and applied to its next build.
+
+## Customize the Continue button
