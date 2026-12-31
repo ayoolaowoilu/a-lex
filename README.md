@@ -257,9 +257,11 @@ The button settings apply to the onboarding slides, not the splash screen.
 ## 🤝 Contributing
 
 Bug reports, feature ideas, and pull requests are welcome. Read
-[CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request. Please
-follow the [Code of Conduct](./CODE_OF_CONDUCT.md), and include a clear
-description of the change and the checks you ran.
+[CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request (including
+how to run the frontend locally with MSW API mocking—production `alex --web`
+builds exclude all mock files and talk directly to the API origin in
+`server.txt`). Please follow the [Code of Conduct](./CODE_OF_CONDUCT.md), and
+include a clear description of the change and the checks you ran.
 
 For a vulnerability, follow [SECURITY.md](./SECURITY.md) instead of posting
 details publicly.

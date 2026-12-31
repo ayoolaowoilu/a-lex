@@ -16,6 +16,8 @@ const MAX_PROXY_BODY: usize = 105 * 1024 * 1024;
 
 #[derive(RustEmbed)]
 #[folder = "site/"]
+#[exclude = "mockServiceWorker.js"]
+#[exclude = "static/js/mocks*"]
 struct SiteAssets;
 
 #[derive(Clone)]
