@@ -1,26 +1,13 @@
 {
-  "name": "a-lex",
-  "version": "1.0.0",
-  "description": "<p align=\"center\">   <img src=\"site/static/logo.svg\" alt=\"A-LEX logo\" width=\"240\"> </p>",
-  "main": "index.js",
-  "directories": {
-    "example": "examples",
-    "test": "tests"
-  },
+  "name": "a-lex-frontend-dev",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local frontend dev tooling (MSW API mocking) for A-LEX",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build:mocks": "esbuild site/static/js/mocks/browser.js --bundle --format=esm --outfile=site/static/js/mocks.bundle.js",
+    "check": "node --check site/static/js/app.js && node --check site/static/js/mocks/handlers.js"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/iampraiez/a-lex.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/iampraiez/a-lex/issues"
-  },
-  "homepage": "https://github.com/iampraiez/a-lex#readme",
+  "license": "Apache-2.0",
   "devDependencies": {
     "esbuild": "^0.28.2",
     "msw": "^3.0.13"

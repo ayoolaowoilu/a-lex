@@ -1744,6 +1744,8 @@ async function route() {
 }
 
 // ── Boot with optional MSW mocking ──────────────────────────────────────────
+// MSW auto-enables only on the local frontend dev server (:4173) or via ?mock=1.
+// Real `alex --web` runs on a random loopback port and excludes mock files via rust-embed.
 async function boot() {
   const params = new URLSearchParams(location.search);
   if (params.get('mock') === '0') localStorage.setItem('ALEX_API_MOCKING', 'false');
