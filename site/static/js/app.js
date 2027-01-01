@@ -77,12 +77,117 @@ const api = async (path, options = {}) => {
     if (res.status === 401) state.user = null;
     const error = new Error(data.error || `Request failed (${res.status})`);
     error.status = res.status;
+    error.category = data.category;
+    error.settingsPath = typeof data.path === 'string' ? data.path : null;
     throw error;
   }
   return data;
 };
 
 const post = (path, body = {}) => api(path, { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) });
+
+function settingsError(message, path) {
+  const error = new Error(message);
+  error.category = 'settings';
+  error.settingsPath = path;
+  return error;
+}
+
+function settingsPathTarget(path) {
+  const parts = String(path || '').split('/').filter(Boolean);
+  const tabs = {
+    splash: 'Splash',
+    onboarding: 'Onboarding',
+    onboarding_settings: 'Onboarding',
+    notifications: 'Notifications',
+    offline: 'Offline',
+    icon: 'Icon',
+  };
+  const tab = tabs[parts[0]];
+  return tab ? { tab, parts } : null;
+}
+
+function highlightSettingsPath(path) {
+  const target = settingsPathTarget(path);
+  if (!target) return false;
+  const [section, index, fieldName] = target.parts;
+  let field = null;
+  if (section === 'onboarding' && /^\d+$/.test(index || '') && fieldName) {
+    const slide = document.querySelectorAll('#slides .slide-editor')[Number(index)];
+    field = [...(slide?.querySelectorAll('[name]') || [])].find(candidate => candidate.name === fieldName);
+  } else if (section === 'splash') {
+    const ids = {
+      image: 'splash-image-enabled',
+      image_source: 'splash-source',
+      show_site_icon: 'splash-show-icon',
+      show_text: 'splash-show-text',
+      duration: 'duration',
+    };
+    field = document.getElementById(ids[index] || '');
+  } else {
+    const fieldName = target.parts[target.parts.length - 1];
+    const aliases = { site_zip: 'site' };
+    const inputName = aliases[fieldName] || fieldName;
+    field = [...document.querySelectorAll('[name]')].find(candidate => candidate.name === inputName);
+    if (!field && section === 'offline' && fieldName === 'source') field = document.querySelector('#offline-state');
+  }
+  if (!field) return false;
+  document.querySelectorAll('.setting-error-highlight').forEach(element => element.classList.remove('setting-error-highlight'));
+  document.querySelectorAll('[aria-invalid="true"]').forEach(element => element.removeAttribute('aria-invalid'));
+  const highlight = field.closest('.field, .slide-image-picker') || field;
+  highlight.classList.add('setting-error-highlight');
+  field.setAttribute('aria-invalid', 'true');
+  field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (field.type !== 'file' && typeof field.focus === 'function') field.focus({ preventScroll: true });
+  const clear = () => {
+    highlight.classList.remove('setting-error-highlight');
+    field.removeAttribute('aria-invalid');
+  };
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  return true;
+}
+
+function showSettingsNotification(error, appId, fallbackTab) {
+  const target = settingsPathTarget(error.settingsPath) || { tab: fallbackTab };
+  if (error.settingsPath && new URLSearchParams(location.search).get('tab') === target.tab) {
+    highlightSettingsPath(error.settingsPath);
+  }
+  document.querySelector('.settings-toast')?.remove();
+  const toast = document.createElement('div');
+  toast.className = 'settings-toast';
+  toast.setAttribute('role', 'alert');
+  toast.setAttribute('aria-live', 'assertive');
+  const title = document.createElement('strong');
+  title.textContent = error.settingsPath ? 'Settings need attention' : 'Could not save settings';
+  const message = document.createElement('span');
+  message.textContent = error.message || 'Check this setting and try again.';
+  const action = document.createElement('button');
+  action.type = 'button';
+  action.textContent = error.settingsPath ? 'Open field' : 'Open settings';
+  action.addEventListener('click', async () => {
+    const currentTab = new URLSearchParams(location.search).get('tab') || 'Overview';
+    if (location.pathname === `/app/${encodeURIComponent(appId)}` && currentTab === target.tab && error.settingsPath) {
+      highlightSettingsPath(error.settingsPath);
+      toast.remove();
+    } else {
+      const url = new URL(`/app/${encodeURIComponent(appId)}`, location.origin);
+      url.searchParams.set('tab', target.tab);
+      if (error.settingsPath) url.searchParams.set('field', error.settingsPath);
+      await navigate(url.pathname + url.search);
+      showSettingsNotification(error, appId, target.tab);
+    }
+  });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'settings-toast-close';
+  close.setAttribute('aria-label', 'Dismiss notification');
+  close.textContent = '×';
+  close.addEventListener('click', () => toast.remove());
+  toast.append(title, message, action, close);
+  document.body.append(toast);
+  setTimeout(() => toast.remove(), 10000);
+}
 
 async function ensureSession(force = false) {
   if (!force && state.user !== undefined) return state.user;
@@ -207,6 +312,7 @@ function confirmDialog({ title, message, confirmLabel = 'Confirm', danger = true
 // ── Crisp UI SVG Icons ──────────────────────────────────────────────────────
 const icons = {
   apps: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  book: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   terminal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
   compass: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
@@ -271,6 +377,7 @@ async function openQuickSearch() {
     }))),
     { group: 'Navigate', icon: icons.apps, label: 'My Apps', meta: 'Dashboard', keywords: 'dashboard home apps', action: () => navigate('/dashboard') },
     { group: 'Navigate', icon: icons.terminal, label: 'CLI Guide', meta: 'Local APK commands', keywords: 'cli terminal commands apk', action: () => navigate('/cli') },
+    { group: 'Navigate', icon: icons.book, label: 'Documentation', meta: 'Settings and troubleshooting', keywords: 'docs help settings errors', action: () => navigate('/docs') },
     { group: 'Navigate', icon: icons.compass, label: 'Product tour', meta: '5-step walkthrough', keywords: 'tour guide help', action: () => navigate('/tour') },
     { group: 'Navigate', icon: icons.settings, label: 'Account settings', meta: state.user?.email || 'Settings', keywords: 'settings account profile', action: () => navigate('/settings') },
   ];
@@ -362,6 +469,7 @@ const navLinks = [
   [icons.apps, 'My Apps', '/dashboard'],
   [icons.plus, 'New App', '/dashboard?new=1'],
   [icons.terminal, 'CLI Guide', '/cli'],
+  [icons.book, 'Documentation', '/docs'],
   [icons.compass, 'Product tour', '/tour'],
   [icons.settings, 'Settings', '/settings'],
 ];
@@ -776,6 +884,7 @@ async function appPage(id) {
     const tabs = ['Overview', 'Verification', 'Icon', 'Splash', 'Onboarding', 'Notifications', 'Offline', 'Build'];
     const requested = new URLSearchParams(location.search).get('tab');
     const initial = tabs.includes(requested) ? requested : 'Overview';
+    const requestedField = new URLSearchParams(location.search).get('field');
     const prog = appProgress(a);
 
     clearDirty();
@@ -803,6 +912,7 @@ async function appPage(id) {
       document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === nextTab));
       const url = new URL(location.href);
       url.searchParams.set('tab', nextTab);
+      url.searchParams.delete('field');
       history.replaceState(null, '', url.pathname + url.search);
       renderAppTab(nextTab, a, switchTab);
     };
@@ -814,6 +924,12 @@ async function appPage(id) {
       };
     });
     renderAppTab(initial, a, switchTab);
+    if (requestedField) requestAnimationFrame(() => {
+      showSettingsNotification({
+        message: 'Review the highlighted setting and correct its value.',
+        settingsPath: requestedField,
+      }, a.id, initial);
+    });
   } catch (e) {
     if (e.status === 401) return requireAuthRedirect();
     root.innerHTML = shell(`<section class="panel"><h1>Could not open this app</h1><p>${esc(e.message || 'The app could not be loaded.')}</p><a class="button secondary" href="/dashboard">Back to My Apps</a></section>`, 'My Apps');
@@ -916,17 +1032,17 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       <h2>Your opening moment</h2>
       <p>Start with your website artwork, then decide whether the splash is image-only, branded, or both.</p>
       <div class="splash-controls">
-        <div class="field"><label>Background image</label><select id="splash-source"><option value="upload" ${source === 'upload' ? 'selected' : ''}>Upload a splash image</option>${metadata.icon_available ? `<option value="site-logo" ${source === 'site-logo' ? 'selected' : ''}>Website favicon / logo</option>` : ''}${metadata.hero_available ? `<option value="site-hero" ${source === 'site-hero' ? 'selected' : ''}>Website social preview image</option>` : ''}</select></div>
-        <label class="skip-setting"><input id="splash-image-enabled" type="checkbox" ${imageEnabled ? 'checked' : ''}><span><b>Show background image</b><small>Turn this off for a clean, solid-color splash.</small></span></label>
-        <label class="skip-setting"><input id="splash-show-icon" type="checkbox" ${splash.show_site_icon === true ? 'checked' : ''} ${metadata.icon_available ? '' : 'disabled'}><span><b>Overlay fetched website icon</b><small>${metadata.icon_available ? 'Use the favicon as a centered brand mark.' : 'No website icon found yet.'}</small></span></label>
-        <label class="skip-setting"><input id="splash-show-text" type="checkbox" ${splash.show_text === true ? 'checked' : ''}><span><b>Show website title</b><small>Uses “${esc(metadata.title || a.name)}” as the splash caption.</small></span></label>
+        <div class="field"><label>Background image</label><select id="splash-source" name="image_source"><option value="upload" ${source === 'upload' ? 'selected' : ''}>Upload a splash image</option>${metadata.icon_available ? `<option value="site-logo" ${source === 'site-logo' ? 'selected' : ''}>Website favicon / logo</option>` : ''}${metadata.hero_available ? `<option value="site-hero" ${source === 'site-hero' ? 'selected' : ''}>Website social preview image</option>` : ''}</select></div>
+        <label class="skip-setting"><input id="splash-image-enabled" name="image" type="checkbox" ${imageEnabled ? 'checked' : ''}><span><b>Show background image</b><small>Turn this off for a clean, solid-color splash.</small></span></label>
+        <label class="skip-setting"><input id="splash-show-icon" name="show_site_icon" type="checkbox" ${splash.show_site_icon === true ? 'checked' : ''} ${metadata.icon_available ? '' : 'disabled'}><span><b>Overlay fetched website icon</b><small>${metadata.icon_available ? 'Use the favicon as a centered brand mark.' : 'No website icon found yet.'}</small></span></label>
+        <label class="skip-setting"><input id="splash-show-text" name="show_text" type="checkbox" ${splash.show_text === true ? 'checked' : ''}><span><b>Show website title</b><small>Uses “${esc(metadata.title || a.name)}” as the splash caption.</small></span></label>
         <div class="field splash-upload"><label class="upload-tile"><input id="splash-image" type="file" accept="image/png,image/jpeg,image/webp"><span class="upload-plus">＋</span><strong>Choose splash image</strong><small>PNG, JPG or WebP · up to 10 MB</small></label></div>
       </div>
       <div class="splash-workspace">
         <div class="splash-preview"><span class="preview-kicker">LIVE PREVIEW</span><div class="splash-device"><img id="splash-preview-image" class="${imageEnabled ? '' : 'hidden'}" src="${imageEnabled ? imageUrl : gif('splash')}" alt="Splash screen preview">${splash.show_site_icon && metadata.icon_available ? `<img class="splash-device-icon" id="splash-preview-icon" src="/api/apps/${id}/media/site-logo" alt="">` : ''}<span class="${splash.show_text ? '' : 'hidden'}" id="splash-preview-title">${esc(metadata.title || a.name)}</span></div></div>
         <div class="splash-meta"><strong>${metadata.icon_available ? 'Website icon found' : 'Website icon not found'} · ${metadata.hero_available ? 'Social preview found' : 'No social preview image'}</strong><p>${esc(metadata.description || 'Refresh website defaults to check its title, description, favicon, and social preview image.')}</p><button class="secondary" id="refresh-site-defaults" type="button">Refresh website defaults</button><div class="form-feedback" id="defaults-error"></div></div>
       </div>
-      <div class="field"><label>Time on screen · <span id="duration-label">${(Number(splash.duration || 2200) / 1000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}s</span></label><input id="duration" type="range" min="1000" max="5000" step="250" value="${splash.duration || 2200}"></div>
+      <div class="field"><label>Time on screen · <span id="duration-label">${(Number(splash.duration || 2200) / 1000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}s</span></label><input id="duration" name="duration" type="range" min="1000" max="5000" step="250" value="${splash.duration || 2200}"></div>
       <div class="form-feedback" id="splash-error"></div>
       <button id="save-splash" type="button">Save splash screen</button>
     </section>`;
@@ -1019,7 +1135,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     el.innerHTML = `<section class="panel">
       <h2>Offline experience</h2>
       <p>Bundle a static site from GitHub or upload a ZIP. A-LEX loads it automatically when the device loses internet, then returns to your live website when it reconnects.</p>
-      <div class="offline-state"><span class="status">${esc((offline.source || 'fallback').toUpperCase())} SOURCE</span><span class="muted">Built into the next APK</span></div>
+      <div class="offline-state" id="offline-state"><span class="status">${esc((offline.source || 'fallback').toUpperCase())} SOURCE</span><span class="muted">Built into the next APK</span></div>
       <form id="github-offline-form">
         <h3>GitHub static site</h3>
         <div class="field"><label>Repository URL</label><input name="repository" type="url" required value="${esc(offline.repository || '')}" placeholder="https://github.com/owner/site"></div>
@@ -1168,6 +1284,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } catch (err) {
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Icon');
     } finally {
       setBtnLoading(btn, false);
     }
@@ -1190,6 +1307,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } catch (err) {
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Icon');
     } finally {
       setBtnLoading(btn, false);
     }
@@ -1251,6 +1369,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       setBtnLoading(btn, false);
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Splash');
     }
   });
 
@@ -1272,9 +1391,9 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         const form = new FormData();
         form.append('image', file);
         await post(`/apps/${id}/media/splash`, form);
-      } else if (image && source === 'upload' && !old.image) throw new Error('Choose a splash image before saving.');
-      if (image && source === 'site-logo' && !a.config_json?.site_metadata?.icon_available) throw new Error('Refresh website defaults or choose another image source.');
-      if (image && source === 'site-hero' && !a.config_json?.site_metadata?.hero_available) throw new Error('Refresh website defaults or choose another image source.');
+      } else if (image && source === 'upload' && !old.image) throw settingsError('Choose a splash image before saving.', '/splash/image');
+      if (image && source === 'site-logo' && !a.config_json?.site_metadata?.icon_available) throw settingsError('Refresh website defaults or choose another image source.', '/splash/image_source');
+      if (image && source === 'site-hero' && !a.config_json?.site_metadata?.hero_available) throw settingsError('Refresh website defaults or choose another image source.', '/splash/image_source');
       const splash = { ...old, type: (image || el.querySelector('#splash-show-icon').checked) ? 'slideshow' : 'static', image, image_source: source, show_site_icon: el.querySelector('#splash-show-icon').checked, show_text: el.querySelector('#splash-show-text').checked, duration: Number(el.querySelector('#duration').value) };
       await api(`/apps/${id}`, { method: 'PATCH', body: JSON.stringify({ config_json: { ...(a.config_json || {}), splash } }) });
       a.config_json = { ...(a.config_json || {}), splash };
@@ -1288,6 +1407,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } catch (err) {
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Splash');
     } finally {
       setBtnLoading(btn, false);
     }
@@ -1484,8 +1604,15 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const cards = slidesNow();
     setBtnLoading(btn, true);
     try {
-      if (cards.some(card => card.querySelector('[name=layout]').value === 'image' && card.dataset.imageEnabled !== 'true' && !card.querySelector('[name=image]').files[0])) {
-        throw new Error('Add an image to every image-only slide before saving.');
+      const missingImageIndex = cards.findIndex(card =>
+        card.querySelector('[name=layout]').value === 'image'
+        && card.dataset.imageEnabled !== 'true'
+        && !card.querySelector('[name=image]').files[0]);
+      if (missingImageIndex >= 0) {
+        throw settingsError(
+          'Add an image to every image-only slide before saving.',
+          `/onboarding/${missingImageIndex}/image`,
+        );
       }
       const preservedImages = new Map();
       for (let index = 0; index < cards.length; index++) {
@@ -1538,6 +1665,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } catch (err) {
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Onboarding');
     } finally {
       setBtnLoading(btn, false);
     }
@@ -1561,6 +1689,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } catch (err) {
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Notifications');
     } finally {
       setBtnLoading(btn, false);
     }
@@ -1589,6 +1718,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       setBtnLoading(btn, false);
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Offline');
     }
   });
 
@@ -1606,6 +1736,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       renderAppTab('Offline', a, switchTab);
     } catch (err) {
       if (err.status === 401) return requireAuthRedirect();
+      showSettingsNotification(err, a.id, 'Offline');
     }
   });
 
@@ -1623,6 +1754,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       setBtnLoading(btn, false);
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Offline');
     }
   });
 
@@ -1646,6 +1778,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } catch (err) {
       fb.className = 'form-feedback err';
       fb.textContent = err.message;
+      showSettingsNotification(err, a.id, 'Offline');
     } finally {
       setBtnLoading(btn, false);
     }
@@ -1699,6 +1832,7 @@ async function cliGuide() {
   if (!state.user) return requireAuthRedirect();
   const commands = [
     ['Open dashboard', 'alex --web'],
+    ['Open documentation', 'alex docs'],
     ['Sign in', 'alex login'],
     ['List shared apps', 'alex apps'],
     ['Create an app', 'alex init --url "https://example.com" --name "Example" --package com.example.site'],
@@ -1724,6 +1858,41 @@ async function cliGuide() {
       setTimeout(() => { button.classList.remove('is-copied'); button.innerHTML = icons.copy; }, 1500);
     });
   });
+}
+
+async function docs() {
+  root.innerHTML = shell(`
+    <div class="page-head"><div><h1>A-LEX documentation</h1><p>Build apps, edit settings, and find the next step when something fails.</p></div></div>
+    <section class="panel docs-panel">
+      <h2>Build an app</h2>
+      <p>Run <code>alex login</code>, then build with your app ID. Android is the default target.</p>
+      <pre><code>alex build --platform android --app-id "&lt;APP_ID&gt;"
+alex build --platform ios --app-id "&lt;APP_ID&gt;"</code></pre>
+      <p>The APK or IPA path is printed when the build finishes. Android tools are installed by the first APK build; iOS IPA signing needs macOS, Xcode, and an Apple Developer Team ID.</p>
+    </section>
+    <section class="panel docs-panel">
+      <h2>Settings and validation</h2>
+      <p>Open your app, then use <b>Splash</b>, <b>Onboarding</b>, or <b>Offline</b> to edit build settings. Save errors identify the affected field in red and show a notification with a shortcut back to it.</p>
+      <p>For JSON configuration, create a UTF-8 <code>settings.json</code> file and run:</p>
+      <pre><code>alex configure --app-id "&lt;APP_ID&gt;" --file "settings.json"</code></pre>
+      <p>Use valid JSON: double-quoted keys and strings, no comments or trailing commas. Colors use <code>#RRGGBB</code>; booleans are <code>true</code> or <code>false</code>. See the repository README's settings reference for every supported field, range, and default.</p>
+    </section>
+    <section class="panel docs-panel">
+      <h2>Common build problems</h2>
+      <ul>
+        <li><b>Website not verified:</b> open the app's Verification tab, publish the verification file at the website root, then check again.</li>
+        <li><b>Missing splash or slide image:</b> upload the selected image in the matching Splash or Onboarding tab before building.</li>
+        <li><b>Offline source is invalid:</b> open Offline settings and check the GitHub URL, branch, folder path, or uploaded ZIP.</li>
+        <li><b>Build-tools or SDK setup:</b> rerun the build and accept the Android SDK license prompt.</li>
+        <li><b>iOS signing:</b> generate the Xcode project on any platform; create a signed IPA on macOS with Xcode and <code>ALEX_IOS_TEAM_ID</code>.</li>
+      </ul>
+    </section>
+    <section class="panel docs-panel">
+      <h2>Useful CLI commands</h2>
+      <p><code>alex docs</code> opens this guide. <code>alex --web</code> opens the dashboard. Use <code>alex apps</code> to find app IDs and <code>alex build --help</code> for build options.</p>
+    </section>
+  `, 'Documentation');
+  wireShell();
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -1752,6 +1921,7 @@ async function route() {
   if (path === '/dashboard') return dashboard();
   if (path === '/settings') return settings();
   if (path === '/cli') return cliGuide();
+  if (path === '/docs') return docs();
   const match = path.match(/^\/app\/([^/]+)$/);
   if (match) return appPage(decodeURIComponent(match[1]));
   landing();

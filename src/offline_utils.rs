@@ -7,11 +7,35 @@ use std::io::{Cursor, Read};
 use std::path::{Path as FsPath, PathBuf};
 #[cfg(feature = "local-build")]
 use std::time::Duration;
+use std::{error::Error, fmt};
 #[cfg(any(feature = "local-build", test))]
 use zip::ZipArchive;
 
 #[cfg(any(feature = "local-build", test))]
 pub(crate) const MAX_OFFLINE_UNPACKED_BYTES: u64 = 100 * 1024 * 1024;
+
+#[derive(Debug)]
+pub(crate) struct SettingsValidationError {
+    pub(crate) path: String,
+    message: String,
+}
+
+impl SettingsValidationError {
+    pub(crate) fn new(path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for SettingsValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl Error for SettingsValidationError {}
 
 pub(crate) fn github_repository_parts(repository: &str) -> anyhow::Result<(String, String)> {
     let url = reqwest::Url::parse(repository).context("enter a valid GitHub repository URL")?;
@@ -40,32 +64,44 @@ pub(crate) fn github_repository_parts(repository: &str) -> anyhow::Result<(Strin
     Ok((segments[0].to_owned(), repo.to_owned()))
 }
 
-pub(crate) fn validate_offline_config(config: &Value) -> anyhow::Result<()> {
+pub(crate) fn validate_offline_config(config: &Value) -> Result<(), SettingsValidationError> {
     let offline = config.get("offline").unwrap_or(&Value::Null);
     let source = offline
         .get("source")
         .and_then(Value::as_str)
         .unwrap_or("fallback");
     if !matches!(source, "fallback" | "github" | "upload") {
-        anyhow::bail!("offline source must be fallback, github, or upload");
+        return Err(SettingsValidationError::new(
+            "/offline/source",
+            "offline source must be fallback, github, or upload",
+        ));
     }
     if source == "github" {
         let repository = offline
             .get("repository")
             .and_then(Value::as_str)
-            .ok_or_else(|| anyhow!("enter a GitHub repository URL"))?;
-        github_repository_parts(repository)?;
+            .ok_or_else(|| {
+                SettingsValidationError::new("/offline/repository", "enter a GitHub repository URL")
+            })?;
+        github_repository_parts(repository).map_err(|error| {
+            SettingsValidationError::new("/offline/repository", error.to_string())
+        })?;
         let branch = offline
             .get("branch")
             .and_then(Value::as_str)
             .unwrap_or("main");
         if branch.trim().is_empty() || branch.len() > 200 || branch.chars().any(char::is_control) {
-            anyhow::bail!("GitHub branch must be 1–200 characters");
+            return Err(SettingsValidationError::new(
+                "/offline/branch",
+                "GitHub branch must be 1–200 characters",
+            ));
         }
     }
     if let Some(directory) = offline.get("directory").and_then(Value::as_str) {
         if !directory.trim().is_empty() {
-            safe_relative_path(directory)?;
+            safe_relative_path(directory).map_err(|error| {
+                SettingsValidationError::new("/offline/directory", error.to_string())
+            })?;
         }
     }
     for (field, limit) in [("title", 100), ("message", 500)] {
@@ -74,7 +110,14 @@ pub(crate) fn validate_offline_config(config: &Value) -> anyhow::Result<()> {
             .and_then(Value::as_str)
             .is_some_and(|text| text.len() > limit || text.chars().any(char::is_control))
         {
-            anyhow::bail!("offline {field} must be at most {limit} characters");
+            let path = match field {
+                "title" => "/offline/title",
+                _ => "/offline/message",
+            };
+            return Err(SettingsValidationError::new(
+                path,
+                format!("offline {field} must be at most {limit} characters"),
+            ));
         }
     }
     Ok(())

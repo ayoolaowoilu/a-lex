@@ -18,6 +18,7 @@ pub(super) enum CommandLine {
     Register,
     Login,
     Logout,
+    Docs,
     Apps,
     Init {
         #[arg(long)]
@@ -81,6 +82,7 @@ impl CommandLine {
             Self::Register => "register",
             Self::Login => "login",
             Self::Logout => "logout",
+            Self::Docs => "docs",
             Self::Apps => "apps",
             Self::Init { .. } => "init",
             Self::Verify { .. } => "verify",

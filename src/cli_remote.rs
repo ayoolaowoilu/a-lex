@@ -1,9 +1,29 @@
 use super::*;
+use crate::offline_utils::SettingsValidationError;
 use reqwest::{
     Method, Response,
     header::{CONTENT_DISPOSITION, COOKIE, SET_COOKIE},
     multipart::{Form, Part},
 };
+use std::{error::Error, fmt};
+
+#[derive(Debug)]
+struct RemoteSettingsError {
+    path: String,
+    message: String,
+}
+
+impl fmt::Display for RemoteSettingsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} (settings field: {})",
+            self.message, self.path
+        )
+    }
+}
+
+impl Error for RemoteSettingsError {}
 
 struct RemoteCli {
     base_url: reqwest::Url,
@@ -208,7 +228,9 @@ impl RemoteCli {
             .send()
             .await
             .context("could not update app configuration")?;
-        ensure_success(response).await?;
+        if let Err(error) = ensure_success(response).await {
+            return open_settings_error(app_id, error).await;
+        }
         terminal::info(format!("Updated configuration for {app_id}."));
         Ok(())
     }
@@ -250,7 +272,10 @@ impl RemoteCli {
             .send()
             .await
             .context("could not retrieve local build inputs")?;
-        let mut response = ensure_success(response).await?;
+        let mut response = match ensure_success(response).await {
+            Ok(response) => response,
+            Err(error) => return open_settings_error(app_id, error).await,
+        };
         let mut archive = Vec::new();
         let mut progress = terminal::DownloadProgress::new(response.content_length());
         while let Some(chunk) = response.chunk().await? {
@@ -261,7 +286,10 @@ impl RemoteCli {
             archive.extend_from_slice(&chunk);
         }
         progress.finish();
-        local_build::build(app_id, archive, output, platform, project_only).await
+        match local_build::build(app_id, archive, output, platform, project_only).await {
+            Ok(()) => Ok(()),
+            Err(error) => open_settings_error(app_id, error).await,
+        }
     }
 }
 
@@ -274,6 +302,7 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
         CommandLine::Register => return register_account().await,
         CommandLine::Login => return login_interactively().await,
         CommandLine::Logout => return logout().await,
+        CommandLine::Docs => return crate::local_web::open_docs().await,
         _ => {}
     }
 
@@ -282,6 +311,7 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
         CommandLine::Register | CommandLine::Login | CommandLine::Logout => {
             unreachable!("authentication commands returned above")
         }
+        CommandLine::Docs => unreachable!("the documentation command returned above"),
         CommandLine::Apps => client.list_apps().await,
         CommandLine::Init { url, name, package } => client.create_app(&url, &name, &package).await,
         CommandLine::Verify { app_id } => client.verify_app(&app_id).await,
@@ -319,11 +349,16 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
         }
         CommandLine::UploadFirebase { app_id, src } => {
             validate_id(&app_id)?;
-            client
+            match client
                 .upload_file(&format!("apps/{app_id}/firebase"), "firebase", &src)
-                .await?;
-            terminal::info(format!("Firebase configuration uploaded for {app_id}."));
-            Ok(())
+                .await
+            {
+                Ok(()) => {
+                    terminal::info(format!("Firebase configuration uploaded for {app_id}."));
+                    Ok(())
+                }
+                Err(error) => open_settings_error(&app_id, error).await,
+            }
         }
     }
 }
@@ -434,7 +469,58 @@ async fn ensure_success(response: Response) -> anyhow::Result<Response> {
         .text()
         .await
         .context("could not read A-LEX API error response")?;
+    if let Some(error) = remote_settings_error(status, &url, &body) {
+        return Err(error);
+    }
     anyhow::bail!("{}", response_error(status, &url, &body))
+}
+
+fn remote_settings_error(
+    status: reqwest::StatusCode,
+    url: &str,
+    body: &str,
+) -> Option<anyhow::Error> {
+    let response: Value = serde_json::from_str(body).ok()?;
+    if response.get("category").and_then(Value::as_str) != Some("settings") {
+        return None;
+    }
+    let path = response.get("path").and_then(Value::as_str)?;
+    if !path.starts_with('/') || path.chars().any(char::is_control) {
+        return None;
+    }
+    let message = response
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("invalid app settings")
+        .to_owned();
+    let description =
+        format!("A-LEX API returned {status} for {url}: {message} (settings field: {path})");
+    Some(
+        anyhow::Error::new(RemoteSettingsError {
+            path: path.to_owned(),
+            message,
+        })
+        .context(description),
+    )
+}
+
+async fn open_settings_error(app_id: &str, error: anyhow::Error) -> anyhow::Result<()> {
+    let path = error
+        .downcast_ref::<RemoteSettingsError>()
+        .map(|error| error.path.as_str())
+        .or_else(|| {
+            error
+                .downcast_ref::<SettingsValidationError>()
+                .map(|error| error.path.as_str())
+        });
+    if let Some(path) = path {
+        terminal::warning(format!(
+            "{}. Opening the matching app settings in your browser; sign in if prompted and press Ctrl+C when finished.",
+            error
+        ));
+        crate::local_web::open_settings_page(app_id, path).await?;
+    }
+    Err(error)
 }
 
 fn response_error(status: reqwest::StatusCode, url: &str, body: &str) -> String {
@@ -583,6 +669,23 @@ mod tests {
                 " rejected "
             ),
             "A-LEX API returned 400 Bad Request for https://api.example.test/api/login: rejected"
+        );
+    }
+
+    #[test]
+    fn structured_settings_errors_preserve_the_field_path() {
+        let error = remote_settings_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            "https://alex.example/api/apps/example",
+            r#"{"error":"enter a GitHub repository URL","category":"settings","path":"/offline/repository"}"#,
+        )
+        .unwrap();
+        assert!(format!("{error:#}").contains("/offline/repository"));
+        assert_eq!(
+            error
+                .downcast_ref::<RemoteSettingsError>()
+                .map(|error| error.path.as_str()),
+            Some("/offline/repository")
         );
     }
 }

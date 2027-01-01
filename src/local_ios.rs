@@ -146,10 +146,7 @@ pub(super) async fn build(
         .await
         .with_context(|| format!("could not create iOS IPA at {}", output.display()))?;
     copy(&mut source, &mut destination).await?;
-    crate::terminal::info(format!(
-        "Signed iOS IPA saved locally to {}.",
-        output.display()
-    ));
+    crate::terminal::artifact_saved("Signed iOS IPA", &output);
     crate::terminal::info(format!(
         "Generated Xcode project and archive remain on this computer under {}.",
         project.display()

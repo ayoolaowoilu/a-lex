@@ -181,7 +181,7 @@ pub(super) async fn build(
         .with_context(|| format!("could not create APK at {}", output.display()))?;
     let mut source = fs::File::open(&generated).await?;
     copy(&mut source, &mut destination).await?;
-    terminal::info(format!("APK saved locally to {}.", output.display()));
+    terminal::artifact_saved("APK", &output);
     terminal::info(format!(
         "Generated project and signing keystore remain on this computer under {}.",
         root.display()

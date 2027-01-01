@@ -22,12 +22,25 @@ struct SiteAssets;
 
 #[derive(Clone)]
 struct WebState {
-    origin: Url,
+    origin: Option<Url>,
     client: Client,
 }
 
 pub(super) async fn open_web() -> anyhow::Result<()> {
-    let origin = crate::cli_remote::api_origin()?;
+    open_web_at("/", Some(crate::cli_remote::api_origin()?)).await
+}
+
+pub(super) async fn open_docs() -> anyhow::Result<()> {
+    open_web_at("/docs", None).await
+}
+
+pub(super) async fn open_settings_page(app_id: &str, path: &str) -> anyhow::Result<()> {
+    let target = settings_page_target(app_id, path)?;
+    open_web_at(&target, Some(crate::cli_remote::api_origin()?)).await
+}
+
+async fn open_web_at(path: &str, origin: Option<Url>) -> anyhow::Result<()> {
+    let documentation_only = origin.is_none();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .context("could not start the local A-LEX dashboard")?;
@@ -43,11 +56,13 @@ pub(super) async fn open_web() -> anyhow::Result<()> {
                 .build()
                 .context("could not initialize the local dashboard API client")?,
         });
-    let local_url = format!("http://{address}/");
-    crate::terminal::info(format!(
-        "Starting your local A-LEX dashboard at {local_url}"
-    ));
-    crate::terminal::info("Shared account and app data remain on the A-LEX API server.");
+    let local_url = format!("http://{address}{path}");
+    crate::terminal::info(format!("Opening local A-LEX page at {local_url}"));
+    if documentation_only {
+        crate::terminal::info("Documentation works without a login or API connection.");
+    } else {
+        crate::terminal::info("Shared account and app data remain on the A-LEX API server.");
+    }
     crate::terminal::info("Press Ctrl+C to stop the local dashboard.");
     webbrowser::open(&local_url).context("could not open the local A-LEX dashboard")?;
     axum::serve(listener, app)
@@ -57,6 +72,98 @@ pub(super) async fn open_web() -> anyhow::Result<()> {
         .await
         .context("the local A-LEX dashboard stopped unexpectedly")?;
     Ok(())
+}
+
+fn settings_page_target(app_id: &str, path: &str) -> anyhow::Result<String> {
+    if app_id.is_empty()
+        || app_id.len() > 64
+        || !app_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        anyhow::bail!("app ID is not safe to place in a dashboard URL");
+    }
+    let parts: Vec<_> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let section = parts.first().copied().unwrap_or_default();
+    let tab = match section {
+        "splash" if parts.len() == 2 => "Splash",
+        "onboarding" if parts.len() == 3 && parts[1].parse::<usize>().is_ok() => "Onboarding",
+        "onboarding_settings" if parts.len() == 2 => "Onboarding",
+        "notifications" if parts.len() == 2 => "Notifications",
+        "offline" if parts.len() == 2 => "Offline",
+        "icon" if parts.len() == 2 => "Icon",
+        _ => anyhow::bail!("settings error did not contain a supported field path"),
+    };
+    let allowed_field = match section {
+        "splash" => matches!(
+            parts[1],
+            "type" | "duration" | "image" | "image_source" | "show_site_icon" | "show_text"
+        ),
+        "onboarding" => matches!(
+            parts[2],
+            "title"
+                | "description"
+                | "layout"
+                | "image"
+                | "image_fit"
+                | "image_position"
+                | "text_alignment"
+                | "card_color"
+                | "card_radius"
+                | "card_shadow"
+        ),
+        "onboarding_settings" => matches!(
+            parts[1],
+            "primary_color"
+                | "secondary_color"
+                | "background"
+                | "button_color_source"
+                | "button_color"
+                | "button_text_color"
+                | "button_style"
+                | "button_radius"
+                | "button_width"
+                | "button_text_size"
+                | "button_label"
+                | "finish_label"
+                | "button_placement"
+                | "button_x"
+                | "button_y"
+                | "show_skip"
+                | "use_cards"
+        ),
+        "notifications" => parts[1] == "firebase",
+        "offline" => matches!(
+            parts[1],
+            "source"
+                | "title"
+                | "message"
+                | "repository"
+                | "branch"
+                | "directory"
+                | "github_token"
+                | "site_zip"
+        ),
+        "icon" => parts[1] == "image",
+        _ => false,
+    };
+    if !allowed_field {
+        anyhow::bail!("settings error did not identify a supported field");
+    }
+    if section == "onboarding" && parts[1].parse::<usize>().is_ok_and(|index| index > 4) {
+        anyhow::bail!("onboarding slide index is outside the supported range");
+    }
+    let mut target = Url::parse("http://127.0.0.1/")?;
+    target.set_path(&format!("app/{app_id}"));
+    target
+        .query_pairs_mut()
+        .append_pair("tab", tab)
+        .append_pair("field", path);
+    Ok(format!(
+        "{}?{}",
+        target.path(),
+        target.query().unwrap_or_default()
+    ))
 }
 
 async fn page() -> Response {
@@ -101,6 +208,13 @@ async fn proxy_api(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    if state.origin.is_none() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The API is unavailable in documentation mode.",
+        )
+            .into_response();
+    }
     match forward_api(&state, &path, &uri, method, &headers, body).await {
         Ok(response) => response,
         Err(error) => {
@@ -123,7 +237,11 @@ async fn forward_api(
     if path.split('/').any(|segment| matches!(segment, "." | "..")) {
         anyhow::bail!("invalid API path");
     }
-    let mut url = state.origin.join("api/")?;
+    let origin = state
+        .origin
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("the API is unavailable in documentation mode"))?;
+    let mut url = origin.join("api/")?;
     url.path_segments_mut()
         .map_err(|_| anyhow::anyhow!("configured API origin cannot be used as a URL base"))?
         .pop_if_empty()
@@ -194,6 +312,16 @@ mod tests {
     }
 
     #[test]
+    fn settings_page_target_selects_the_matching_app_tab_and_field() {
+        assert_eq!(
+            settings_page_target("app-123", "/offline/repository").unwrap(),
+            "/app/app-123?tab=Offline&field=%2Foffline%2Frepository"
+        );
+        assert!(settings_page_target("app-123", "/offline/../repository").is_err());
+        assert!(settings_page_target("../app", "/offline/repository").is_err());
+    }
+
+    #[test]
     fn proxy_path_rejects_traversal_segments() {
         let contains_traversal =
             |path: &str| path.split('/').any(|segment| matches!(segment, "." | ".."));
@@ -237,7 +365,7 @@ mod tests {
                 .unwrap();
         });
         let state = WebState {
-            origin: Url::parse(&format!("http://{address}/")).unwrap(),
+            origin: Some(Url::parse(&format!("http://{address}/")).unwrap()),
             client: Client::new(),
         };
         let mut headers = HeaderMap::new();
@@ -271,5 +399,22 @@ mod tests {
             "/api/apps|PATCH|alex_session=browser|payload"
         );
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn documentation_mode_does_not_proxy_api_requests() {
+        let response = proxy_api(
+            State(WebState {
+                origin: None,
+                client: Client::new(),
+            }),
+            Path("me".to_owned()),
+            Uri::from_static("/api/me"),
+            Method::GET,
+            HeaderMap::new(),
+            Body::empty(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

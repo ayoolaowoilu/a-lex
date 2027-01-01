@@ -71,12 +71,18 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let detail = self.0.to_string();
+        let settings_path = self
+            .0
+            .downcast_ref::<SettingsValidationError>()
+            .map(|error| error.path.as_str());
         let (status, message) = if self.0.downcast_ref::<sqlx::Error>().is_some() {
             eprintln!("request failed: {:#}", self.0);
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal server error".to_owned(),
             )
+        } else if settings_path.is_some() {
+            (StatusCode::BAD_REQUEST, detail)
         } else if detail == "authentication required"
             || detail == "session expired; please log in again"
             || detail == "invalid email or password"
@@ -89,7 +95,11 @@ impl IntoResponse for ApiError {
         } else {
             (StatusCode::BAD_REQUEST, detail)
         };
-        (status, Json(json!({"error": message}))).into_response()
+        let body = match settings_path {
+            Some(path) => json!({"error":message,"category":"settings","path":path}),
+            None => json!({"error":message}),
+        };
+        (status, Json(body)).into_response()
     }
 }
 
@@ -483,7 +493,11 @@ async fn update_app(
     let encrypted_github_token = if let Some(token) = body.github_token.as_deref() {
         let token = token.trim();
         if token.is_empty() || token.len() > 512 || token.chars().any(char::is_control) {
-            return Err(anyhow!("GitHub token must be 1–512 characters").into());
+            return Err(SettingsValidationError::new(
+                "/offline/github_token",
+                "GitHub token must be 1–512 characters",
+            )
+            .into());
         }
         Some(encrypt_github_token(token)?)
     } else {
@@ -1039,12 +1053,21 @@ async fn upload_firebase(
     while let Some(field) = multipart.next_field().await? {
         if field.name() == Some("firebase") {
             let bytes = field.bytes().await?;
-            let document: Value = serde_json::from_slice(&bytes)
-                .context("Firebase configuration is not valid JSON")?;
+            let document: Value = serde_json::from_slice(&bytes).map_err(|_| {
+                SettingsValidationError::new(
+                    "/notifications/firebase",
+                    "Firebase configuration is not valid JSON",
+                )
+            })?;
             let clients = document
                 .get("client")
                 .and_then(Value::as_array)
-                .ok_or_else(|| anyhow!("Firebase config must contain a client array"))?;
+                .ok_or_else(|| {
+                    SettingsValidationError::new(
+                        "/notifications/firebase",
+                        "Firebase config must contain a client array",
+                    )
+                })?;
             let package_matches = clients.iter().any(|client| {
                 client
                     .pointer("/client_info/android_client_info/package_name")
@@ -1052,8 +1075,9 @@ async fn upload_firebase(
                     == Some(&package)
             });
             if !package_matches {
-                return Err(anyhow!(
-                    "Firebase configuration does not include Android package {package}"
+                return Err(SettingsValidationError::new(
+                    "/notifications/firebase",
+                    format!("Firebase configuration does not include Android package {package}"),
                 )
                 .into());
             }
@@ -1073,7 +1097,11 @@ async fn upload_firebase(
             return Ok(Json(json!({"ok":true})));
         }
     }
-    Err(anyhow!("multipart form must include a Firebase configuration file").into())
+    Err(SettingsValidationError::new(
+        "/notifications/firebase",
+        "multipart form must include a Firebase configuration file",
+    )
+    .into())
 }
 
 #[cfg(test)]
@@ -1084,6 +1112,21 @@ mod tests {
     async fn health_endpoint_does_not_require_database_state() {
         let response = health().await.into_response();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn settings_validation_response_identifies_the_invalid_field() {
+        let validation_error =
+            validate_offline_config(&json!({"offline":{"source":"unknown"}})).unwrap_err();
+        let response = ApiError(anyhow::Error::new(validation_error)).into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["category"], "settings");
+        assert_eq!(body["path"], "/offline/source");
+        assert_eq!(body["error"], "offline source must be fallback, github, or upload");
     }
 
     #[test]

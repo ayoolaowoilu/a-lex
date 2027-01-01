@@ -2,7 +2,7 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, IsTerminal, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitStatus,
     sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
@@ -59,6 +59,16 @@ pub(crate) fn warning(message: impl AsRef<str>) {
     let message = message.as_ref();
     eprintln!("{message}");
     record_event(&format!("Warning: {message}"));
+}
+
+pub(crate) fn artifact_saved(kind: &str, path: &Path) {
+    let color = io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none();
+    if color {
+        print!("{}", artifact_output(kind, path, true));
+    } else {
+        println!("{}", artifact_output(kind, path, false));
+    }
+    record_event(&artifact_output(kind, path, false));
 }
 
 pub(crate) async fn run_logged_command(
@@ -218,6 +228,41 @@ impl DownloadProgress {
             "Download complete ({})",
             format_size(self.downloaded)
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artifact_output_highlights_path_only_when_color_is_enabled() {
+        let output = artifact_output("APK", Path::new("build/app.apk"), true);
+        assert!(output.contains("\u{1b}[1;36mbuild/app.apk\u{1b}[0m"));
+
+        let output = artifact_output("APK", Path::new("build/app.apk"), false);
+        assert_eq!(output, "APK saved locally to build/app.apk.");
+        assert!(!output.contains('\u{1b}'));
+    }
+}
+
+fn artifact_output(kind: &str, path: &Path, color: bool) -> String {
+    let path = path
+        .display()
+        .to_string()
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                '?'
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    if color {
+        format!("\n\x1b[1;32m✓ {kind} ready\x1b[0m\n  \x1b[1;36m{path}\x1b[0m\n")
+    } else {
+        format!("{kind} saved locally to {path}.")
     }
 }
 

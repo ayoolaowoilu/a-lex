@@ -52,6 +52,7 @@ command for its options, for example `alex build --help`.
 | `alex <command> --help` | Show options for one command, e.g. `alex build --help`. |
 | `alex --version` | Print the installed version. |
 | `alex --web` | Run the dashboard locally and open it in your browser. |
+| `alex docs` | Open the built-in documentation in your browser; no login is needed. |
 | `alex register` | Create an account and sign in. |
 | `alex login` | Sign in to an existing account. |
 | `alex logout` | Clear the saved sign-in. |
@@ -97,6 +98,8 @@ and a password (typed invisibly), creates an account, and signs in. Use
 `alex login` for an existing account; the password is not saved. A sign-in
 session is stored locally. `alex logout` clears it.
 
+Run `alex docs` to open the built-in guide at the local `/docs` path.
+
 ### 🆕 Find and create apps
 
 ```sh
@@ -129,7 +132,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   recursively; when you supply `onboarding`, that array replaces the saved
   slide list. These settings are used by the Android build. The current iOS
   WebView build does not apply Android splash, onboarding, offline, or
-  notification settings.
+  notification settings. The Android generator ignores unrecognized fields.
 
   The supported sections and fields are listed below. Omit a field to use its
   default. Colors must be six-digit `#RRGGBB` strings; numeric fields must be
@@ -139,7 +142,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
 
   | Field | Type / allowed values | Default and behavior |
   | --- | --- | --- |
-  | `type` | `"static"` or `"lottie"` | `"static"`. Selecting an image or site icon uses the image slideshow presentation automatically. |
+  | `type` | `"static"`, `"lottie"`, or `"slideshow"` | `"static"`. Selecting an image or site icon uses the slideshow presentation automatically; `slideshow` without artwork falls back to static. |
   | `duration` | Integer, 500–5000 | `1800` milliseconds. The dashboard slider offers 1000–5000 ms. |
   | `image` | Boolean | `false`. Set `true` to show the selected background image. |
   | `image_source` | `"upload"`, `"site-logo"`, or `"site-hero"` | `"upload"`. `site-logo` and `site-hero` require the corresponding website image to be available. |

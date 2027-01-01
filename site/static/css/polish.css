@@ -207,6 +207,14 @@ button.tab.active{background:var(--accent-soft);color:var(--accent);border-botto
 .form-feedback{font-size:13px;min-height:20px;margin:8px 0 12px;font-weight:550}
 .form-feedback.ok{color:var(--green)}
 .form-feedback.err{color:var(--red)}
+.setting-error-highlight{outline:2px solid #cf3f51!important;outline-offset:3px;border-radius:8px}
+.setting-error-highlight>label,.setting-error-highlight label{color:#b82e42!important}
+.setting-error-highlight input,.setting-error-highlight select,.setting-error-highlight textarea{border-color:#cf3f51!important;box-shadow:0 0 0 3px #cf3f5122!important}
+.settings-toast{position:fixed;right:20px;bottom:20px;z-index:300;display:grid;grid-template-columns:1fr auto;gap:8px 16px;width:min(440px,calc(100vw - 32px));padding:16px 42px 16px 16px;border:1px solid #f0b4bb;border-left:4px solid #cf3f51;border-radius:14px;background:#fff;box-shadow:0 16px 48px #25234330;color:#252343}
+.settings-toast strong{color:#b82e42}
+.settings-toast span{grid-column:1/-1;line-height:1.45;font-size:13px}
+.settings-toast>button:not(.settings-toast-close){justify-self:start;padding:8px 12px;background:#cf3f51;color:#fff;border-radius:8px;font-weight:650}
+.settings-toast-close{position:absolute;top:7px;right:8px;padding:4px 8px;background:transparent;color:#777}
 .ok-text{color:var(--green)}.bad-text{color:var(--red)}
 .danger-zone{border:1px solid #f7d6da}
 .icon-density-card{text-align:center;padding:16px}

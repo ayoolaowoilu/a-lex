@@ -14,6 +14,7 @@ fn cli_help_lists_the_documented_commands() {
         "register",
         "login",
         "logout",
+        "docs",
         "apps",
         "init",
         "verify",
