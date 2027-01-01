@@ -4,6 +4,12 @@ use minijinja::Environment;
 use serde_json::{Value, json};
 use std::path::Path as FsPath;
 
+fn kotlin_string(value: &str) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_else(|_| "\"\"".into())
+        .replace('$', "\\$")
+}
+
 #[cfg(feature = "local-build")]
 pub(crate) async fn generate_android_icons(
     source: Option<&str>,
@@ -169,27 +175,98 @@ pub(crate) async fn render_android_project(
                 .and_then(Value::as_str)
                 .filter(|alignment| matches!(*alignment, "left" | "center" | "right"))
                 .unwrap_or("center");
-            let card_color = slide
-                .get("card_color")
+            let color_value = |name: &str, fallback: &'static str| {
+                slide
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .filter(|color| {
+                        color.len() == 7
+                            && color.starts_with('#')
+                            && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                    .unwrap_or(fallback)
+            };
+            let number_value = |name: &str, fallback: i64, min: i64, max: i64| {
+                slide
+                    .get(name)
+                    .and_then(Value::as_i64)
+                    .unwrap_or(fallback)
+                    .clamp(min, max)
+            };
+            let title_size = number_value("title_size", 25, 10, 48);
+            let title_x = number_value("title_x", 50, 4, 96);
+            let title_y = number_value("title_y", if layout == "text" { 38 } else { 60 }, 4, 96);
+            let title_alignment = slide
+                .get("title_alignment")
                 .and_then(Value::as_str)
-                .filter(|color| {
-                    color.len() == 7
-                        && color.starts_with('#')
-                        && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+                .filter(|alignment| matches!(*alignment, "left" | "center" | "right"))
+                .unwrap_or(text_alignment);
+            let description_size = number_value("description_size", 15, 10, 48);
+            let description_x = number_value("description_x", 50, 4, 96);
+            let description_y = number_value(
+                "description_y",
+                if layout == "text" { 65 } else { 83 },
+                4,
+                96,
+            );
+            let description_alignment = slide
+                .get("description_alignment")
+                .and_then(Value::as_str)
+                .filter(|alignment| matches!(*alignment, "left" | "center" | "right"))
+                .unwrap_or(text_alignment);
+            let card_color = color_value("card_color", "#FFFFFF");
+            let text_elements = slide
+                .get("text_elements")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .take(8)
+                .filter_map(|element| {
+                    let text = element
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|text| !text.is_empty())?;
+                    let text: String = text.chars().take(240).collect();
+                    let alignment = element
+                        .get("alignment")
+                        .and_then(Value::as_str)
+                        .filter(|alignment| matches!(*alignment, "left" | "center" | "right"))
+                        .unwrap_or("center");
+                    let color = element
+                        .get("color")
+                        .and_then(Value::as_str)
+                        .filter(|color| {
+                            color.len() == 7
+                                && color.starts_with('#')
+                                && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+                        })
+                        .unwrap_or("#5B4DFF");
+                    Some(json!({
+                        "text": kotlin_string(&text),
+                        "x": element.get("x").and_then(Value::as_i64).unwrap_or(50).clamp(4, 96),
+                        "y": element.get("y").and_then(Value::as_i64).unwrap_or(50).clamp(4, 96),
+                        "size": element.get("size").and_then(Value::as_i64).unwrap_or(20).clamp(10, 48),
+                        "color": color,
+                        "alignment": alignment,
+                        "bold": if element.get("bold").and_then(Value::as_bool).unwrap_or(false) { "true" } else { "false" }
+                    }))
                 })
-                .unwrap_or("#FFFFFF");
+                .collect::<Vec<_>>();
             let card_radius = slide
                 .get("card_radius")
                 .and_then(Value::as_u64)
-                .unwrap_or(28)
+                .unwrap_or(24)
                 .clamp(0, 40);
+            let card_width = number_value("card_width", 88, 40, 100);
+            let card_height = number_value("card_height", 78, 40, 100);
             let card_shadow = slide
                 .get("card_shadow")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             json!({
-                "title": serde_json::to_string(title).unwrap_or_else(|_| "\"Welcome\"".into()),
-                "description": serde_json::to_string(description).unwrap_or_else(|_| "\"\"".into()),
+                "title": kotlin_string(title),
+                "description": kotlin_string(description),
                 "image": has_image,
                 "layout": layout,
                 "image_fit": image_fit,
@@ -198,6 +275,21 @@ pub(crate) async fn render_android_project(
                 "card_color": card_color,
                 "card_radius": card_radius,
                 "card_shadow": if card_shadow { "true" } else { "false" },
+                "card_width": card_width,
+                "card_height": card_height,
+                "title_size": title_size,
+                "title_color": color_value("title_color", "#232237"),
+                "title_x": title_x,
+                "title_y": title_y,
+                "title_alignment": title_alignment,
+                "title_bold": if slide.get("title_bold").and_then(Value::as_bool).unwrap_or(true) { "true" } else { "false" },
+                "description_size": description_size,
+                "description_color": color_value("description_color", "#77778B"),
+                "description_x": description_x,
+                "description_y": description_y,
+                "description_alignment": description_alignment,
+                "description_bold": if slide.get("description_bold").and_then(Value::as_bool).unwrap_or(false) { "true" } else { "false" },
+                "text_elements": text_elements,
                 "image_asset": if has_image { format!("slide-{index}.png") } else { String::new() }
             })
         })
@@ -214,16 +306,31 @@ pub(crate) async fn render_android_project(
             .filter(|description| !description.trim().is_empty())
             .unwrap_or("A better way to experience our website.");
         slides.push(json!({
-            "title": serde_json::to_string(site_title)?,
-            "description": serde_json::to_string(site_description)?,
+            "title": kotlin_string(site_title),
+            "description": kotlin_string(site_description),
             "image_asset": "",
             "layout": "text",
             "image_fit": "cover",
             "image_position": "center",
             "text_alignment": "center",
             "card_color": "#FFFFFF",
-            "card_radius": 28,
-            "card_shadow": "true"
+            "card_radius": 24,
+            "card_shadow": "true",
+            "card_width": 88,
+            "card_height": 78,
+            "title_size": 25,
+            "title_color": "#232237",
+            "title_x": 50,
+            "title_y": 38,
+            "title_alignment": "center",
+            "title_bold": "true",
+            "description_size": 15,
+            "description_color": "#77778B",
+            "description_x": 50,
+            "description_y": 65,
+            "description_alignment": "center",
+            "description_bold": "false",
+            "text_elements": []
         }));
     }
     let onboarding_settings = config.get("onboarding_settings").unwrap_or(&Value::Null);
@@ -340,10 +447,10 @@ pub(crate) async fn render_android_project(
     let cleartext_traffic = if cleartext { "true" } else { "false" };
     let context = json!({
         "app_name": name,
-        "app_name_kotlin": serde_json::to_string(name)?,
+        "app_name_kotlin": kotlin_string(name),
         "app_name_xml": xml_name,
         "package": package,
-        "url_kotlin": serde_json::to_string(url)?,
+        "url_kotlin": kotlin_string(url),
         "cleartext": cleartext_traffic,
         "duration": duration,
         "splash_type": splash_type,
@@ -351,7 +458,7 @@ pub(crate) async fn render_android_project(
         "splash_show_site_icon": if splash_show_site_icon { "true" } else { "false" },
         "splash_show_text": if splash_show_text { "true" } else { "false" },
         "splash_image_fit": splash_image_fit,
-        "site_title_kotlin": serde_json::to_string(site_title)?,
+        "site_title_kotlin": kotlin_string(site_title),
         "slide_title_kotlin": slide_title,
         "slides": slides,
         "onboarding_settings": {
@@ -363,13 +470,14 @@ pub(crate) async fn render_android_project(
             "button_style": onboarding_setting(onboarding_settings, "button_style", &["filled", "outline", "text"], "filled"),
             "button_color": button_color,
             "button_text_color": button_text_color,
-            "button_label": serde_json::to_string(button_label)?,
-            "finish_label": serde_json::to_string(finish_label)?,
+            "button_label": kotlin_string(button_label),
+            "finish_label": kotlin_string(finish_label),
             "show_skip": if onboarding_settings.get("show_skip").and_then(Value::as_bool).unwrap_or(true) { "true" } else { "false" },
             "background": background,
             "primary_color": primary_color,
             "secondary_color": secondary_color,
-            "use_cards": use_cards
+            "use_cards": use_cards,
+            "slide_transition": onboarding_setting(onboarding_settings, "slide_transition", &["fade", "slide", "zoom", "flip", "cards", "rotate", "rise"], "cards")
         }
     });
     let package_dir = format!("app/src/main/java/{}", package.replace('.', "/"));
@@ -488,4 +596,70 @@ async fn copy_optional_asset(
         tokio::fs::remove_file(destination).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_android_project;
+    use serde_json::json;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[tokio::test]
+    async fn generated_onboarding_keeps_text_layers_and_selected_transition() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let project = std::env::temp_dir().join(format!(
+            "alex-onboarding-template-{}-{stamp}",
+            std::process::id()
+        ));
+        let config = json!({
+            "onboarding_settings": { "slide_transition": "flip" },
+            "onboarding": [{
+                "title": "Welcome",
+                "title_size": 60,
+                "title_x": 101,
+                "title_y": -5,
+                "title_color": "invalid",
+                "text_elements": [{
+                    "text": "Custom \"text\" $value",
+                    "x": 120,
+                    "y": 2,
+                    "size": 55,
+                    "color": "#00AAFF",
+                    "alignment": "right",
+                    "bold": true
+                }]
+            }]
+        });
+
+        render_android_project(
+            &project,
+            "Sample",
+            "com.example.sample",
+            "https://example.com",
+            config,
+        )
+        .await
+        .unwrap();
+
+        let generated = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/OnboardingActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(generated.contains("private val slideTransition = \"flip\""));
+        let lines = generated.lines().map(str::trim).collect::<Vec<_>>();
+        assert!(
+            lines
+                .windows(4)
+                .any(|window| window == ["48,", "\"#232237\",", "96,", "4,"])
+        );
+        assert!(generated.contains(
+            "SlideText(\"Custom \\\"text\\\" \\$value\", 96, 4, 48, \"#00AAFF\", \"right\", true)"
+        ));
+        assert!(generated.contains("page.rotationY = position * 24f"));
+        tokio::fs::remove_dir_all(project).await.unwrap();
+    }
 }

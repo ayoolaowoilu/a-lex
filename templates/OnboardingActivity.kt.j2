@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -19,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
+import kotlin.math.abs
 
 class OnboardingActivity : Activity() {
     private val slides = listOf(
@@ -33,7 +35,26 @@ class OnboardingActivity : Activity() {
             "{{ slide.text_alignment }}",
             "{{ slide.card_color }}",
             {{ slide.card_radius }},
-            {{ slide.card_shadow }}
+            {{ slide.card_shadow }},
+            {{ slide.card_width }},
+            {{ slide.card_height }},
+            {{ slide.title_size }},
+            "{{ slide.title_color }}",
+            {{ slide.title_x }},
+            {{ slide.title_y }},
+            "{{ slide.title_alignment }}",
+            {{ slide.title_bold }},
+            {{ slide.description_size }},
+            "{{ slide.description_color }}",
+            {{ slide.description_x }},
+            {{ slide.description_y }},
+            "{{ slide.description_alignment }}",
+            {{ slide.description_bold }},
+            listOf(
+                {% for text in slide.text_elements %}
+                SlideText({{ text.text }}, {{ text.x }}, {{ text.y }}, {{ text.size }}, "{{ text.color }}", "{{ text.alignment }}", {{ text.bold }}),
+                {% endfor %}
+            )
         ),
         {% endfor %}
     )
@@ -49,6 +70,7 @@ class OnboardingActivity : Activity() {
     private val finishLabel = {{ onboarding_settings.finish_label }}
     private val showSkip = {{ onboarding_settings.show_skip }}
     private val useCards = {{ onboarding_settings.use_cards }}
+    private val slideTransition = "{{ onboarding_settings.slide_transition }}"
     private val primaryColor = Color.parseColor("{{ onboarding_settings.primary_color }}")
     private val secondaryColor = Color.parseColor("{{ onboarding_settings.secondary_color }}")
     private val screenColor = Color.parseColor("{{ onboarding_settings.background }}")
@@ -66,6 +88,7 @@ class OnboardingActivity : Activity() {
         }
         pager = ViewPager2(this).apply {
             adapter = SlideAdapter(slides)
+            setPageTransformer { page, position -> applySlideTransition(page, position) }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -148,6 +171,46 @@ class OnboardingActivity : Activity() {
         next.post { applyButtonPosition() }
     }
 
+    private fun applySlideTransition(page: View, position: Float) {
+        val distance = abs(position).coerceAtMost(1f)
+        page.alpha = 1f
+        page.translationX = 0f
+        page.translationY = 0f
+        page.rotation = 0f
+        page.rotationY = 0f
+        page.scaleX = 1f
+        page.scaleY = 1f
+        when (slideTransition) {
+            "fade" -> page.alpha = 1f - distance
+            "slide" -> page.translationX = -position * dp(28)
+            "zoom" -> {
+                page.scaleX = 0.86f + (1f - distance) * 0.14f
+                page.scaleY = 0.86f + (1f - distance) * 0.14f
+                page.alpha = 0.65f + (1f - distance) * 0.35f
+            }
+            "flip" -> {
+                page.cameraDistance = 12000f * resources.displayMetrics.density
+                page.rotationY = position * 24f
+                page.alpha = 1f - distance * 0.25f
+            }
+            "rotate" -> {
+                page.rotation = position * 8f
+                page.scaleX = 1f - distance * 0.08f
+                page.scaleY = 1f - distance * 0.08f
+            }
+            "rise" -> {
+                page.translationY = distance * dp(24)
+                page.alpha = 1f - distance * 0.2f
+            }
+            else -> {
+                page.translationX = -position * dp(22)
+                page.rotationY = -position * 7f
+                page.scaleX = 1f - distance * 0.1f
+                page.scaleY = 1f - distance * 0.1f
+            }
+        }
+    }
+
     private fun advance() {
         if (pager.currentItem < slides.lastIndex) pager.currentItem++
         else finishOnboarding()
@@ -172,79 +235,151 @@ class OnboardingActivity : Activity() {
         val textAlignment: String,
         val cardColor: String,
         val cardRadius: Int,
-        val cardShadow: Boolean
+        val cardShadow: Boolean,
+        val cardWidth: Int,
+        val cardHeight: Int,
+        val titleSize: Int,
+        val titleColor: String,
+        val titleX: Int,
+        val titleY: Int,
+        val titleAlignment: String,
+        val titleBold: Boolean,
+        val descriptionSize: Int,
+        val descriptionColor: String,
+        val descriptionX: Int,
+        val descriptionY: Int,
+        val descriptionAlignment: String,
+        val descriptionBold: Boolean,
+        val textElements: List<SlideText>
+    )
+
+    private data class SlideText(
+        val text: String,
+        val x: Int,
+        val y: Int,
+        val size: Int,
+        val color: String,
+        val alignment: String,
+        val bold: Boolean
     )
 
     private inner class SlideAdapter(private val slides: List<Slide>) :
         RecyclerView.Adapter<SlideAdapter.Holder>() {
-        inner class Holder(
-            val container: LinearLayout,
-            val image: ImageView,
-            val title: TextView,
-            val description: TextView
-        ) : RecyclerView.ViewHolder(container)
+        inner class Holder(val container: FrameLayout, val card: FrameLayout) :
+            RecyclerView.ViewHolder(container)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val container = LinearLayout(this@OnboardingActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(18), dp(18), dp(18), dp(18))
-            }
-            val image = ImageView(this@OnboardingActivity).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.15f
-                ).apply { bottomMargin = dp(20) }
-            }
-            val title = TextView(this@OnboardingActivity).apply {
-                textSize = 25f
-                setTextColor(Color.rgb(35, 34, 55))
-            }
-            val description = TextView(this@OnboardingActivity).apply {
-                textSize = 16f
-                setTextColor(Color.rgb(120, 119, 140))
-                setPadding(0, dp(14), 0, dp(12))
-            }
-            container.addView(image)
-            container.addView(title)
-            container.addView(description)
-            return Holder(container, image, title, description)
+            val container = FrameLayout(this@OnboardingActivity)
+            val card = FrameLayout(this@OnboardingActivity)
+            container.addView(card, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            ))
+            return Holder(container, card)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val slide = slides[position]
-            val textGravity = when (slide.textAlignment) {
-                "left" -> Gravity.START
-                "right" -> Gravity.END
-                else -> Gravity.CENTER
-            }
-            holder.container.background = if (useCards) GradientDrawable().apply {
+            val card = holder.card
+            card.removeAllViews()
+            card.background = if (useCards) GradientDrawable().apply {
                 setColor(Color.parseColor(slide.cardColor))
                 cornerRadius = dp(slide.cardRadius).toFloat()
             } else null
-            holder.container.elevation = if (useCards && slide.cardShadow) dp(8).toFloat() else 0f
-            val inset = if (useCards) dp(18) else 0
-            holder.container.setPadding(inset, inset, inset, inset)
-            holder.title.text = slide.title
-            holder.title.gravity = textGravity
-            holder.description.text = slide.description
-            holder.description.gravity = textGravity
-            val showText = slide.layout != "image"
-            holder.title.visibility = if (showText && slide.title.isNotBlank()) View.VISIBLE else View.GONE
-            holder.description.visibility = if (showText && slide.description.isNotBlank()) View.VISIBLE else View.GONE
-            if (slide.layout == "text" || slide.image.isBlank()) {
-                holder.image.visibility = View.GONE
-            } else {
-                holder.image.visibility = View.VISIBLE
-                val bitmap = assets.open(slide.image).use { BitmapFactory.decodeStream(it) }
-                holder.image.setImageBitmap(bitmap)
-                applyImageFit(holder.image, slide.imageFit, slide.imagePosition)
+            card.clipToOutline = useCards
+            card.elevation = if (useCards && slide.cardShadow) dp(8).toFloat() else 0f
+            val cardWidth = if (useCards) slide.cardWidth else 100
+            val cardHeight = if (useCards) slide.cardHeight else 100
+            holder.container.post {
+                val width = (holder.container.width * cardWidth / 100).coerceAtLeast(dp(160))
+                val height = (holder.container.height * cardHeight / 100).coerceAtLeast(dp(180))
+                card.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
             }
-            holder.container.alpha = 0f
-            holder.container.animate().alpha(1f).setDuration(320).start()
+            if (slide.layout != "text" && slide.image.isNotBlank()) {
+                val image = ImageView(this@OnboardingActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    clipToOutline = useCards && slide.layout == "mixed"
+                    setImageBitmap(assets.open(slide.image).use { BitmapFactory.decodeStream(it) })
+                }
+                card.addView(image, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    if (slide.layout == "image") ViewGroup.LayoutParams.MATCH_PARENT else dp(180),
+                    Gravity.TOP
+                ))
+                card.post {
+                    if (slide.layout == "mixed" && card.height > 0) {
+                        image.layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (card.height * 0.44f).toInt(),
+                            Gravity.TOP
+                        )
+                    }
+                    applyImageFit(image, slide.imageFit, slide.imagePosition)
+                }
+            }
+            if (slide.layout != "image") {
+                if (slide.title.isNotBlank()) {
+                    addPositionedText(card, slide.title, slide.titleSize, slide.titleColor,
+                        slide.titleX, slide.titleY, slide.titleAlignment, slide.titleBold, 3)
+                }
+                if (slide.description.isNotBlank()) {
+                    addPositionedText(card, slide.description, slide.descriptionSize, slide.descriptionColor,
+                        slide.descriptionX, slide.descriptionY, slide.descriptionAlignment, slide.descriptionBold, 6)
+                }
+            }
+            slide.textElements.forEach { text ->
+                addPositionedText(card, text.text, text.size, text.color, text.x, text.y,
+                    text.alignment, text.bold, 6)
+            }
         }
 
         override fun getItemCount() = slides.size
+    }
+
+    private fun addPositionedText(
+        card: FrameLayout,
+        content: String,
+        size: Int,
+        color: String,
+        x: Int,
+        y: Int,
+        alignment: String,
+        bold: Boolean,
+        maxLines: Int
+    ) {
+        val gravity = when (alignment) {
+            "left" -> Gravity.START
+            "right" -> Gravity.END
+            else -> Gravity.CENTER
+        }
+        val label = TextView(this).apply {
+            textSize = size.toFloat()
+            setTextColor(Color.parseColor(color))
+            this.gravity = gravity
+            setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            this.maxLines = maxLines
+            includeFontPadding = false
+            text = content
+        }
+        card.addView(label, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        ))
+        card.post {
+            if (card.width <= 0 || card.height <= 0) return@post
+            val width = (card.width * 0.88f).toInt()
+            label.layoutParams = FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+            label.post {
+                val left = (card.width * x / 100f - label.width / 2f)
+                    .coerceIn(0f, (card.width - label.width).toFloat())
+                val top = (card.height * y / 100f - label.height / 2f)
+                    .coerceIn(0f, (card.height - label.height).toFloat())
+                label.x = left
+                label.y = top
+            }
+        }
     }
 
     private fun applyImageFit(image: ImageView, fit: String, position: String) {

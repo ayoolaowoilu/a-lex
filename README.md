@@ -174,6 +174,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   | `button_y` | Integer, 0–100 | `88` percent from the top, or `14` when `button_placement` is `"top"`. |
   | `show_skip` | Boolean | `true`. Shows a Skip control. |
   | `use_cards` | Boolean | `true`. Shows slide content on cards. |
+  | `slide_transition` | `"cards"`, `"fade"`, `"slide"`, `"zoom"`, `"flip"`, `"rotate"`, or `"rise"` | `"cards"`. Motion effect used when moving between slides. |
 
   The builder clamps numeric values to the ranges above. For a good visual
   result, keep `button_x` around 4–96 and `button_y` around 8–94; the dashboard
@@ -195,9 +196,16 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   | `image_fit` | `"cover"`, `"contain"`, or `"fill"` | `"cover"`. Crop to fill, fit the full image, or stretch it. |
   | `image_position` | `"top"`, `"center"`, or `"bottom"` | `"center"`. Sets the image's focus position. |
   | `text_alignment` | `"left"`, `"center"`, or `"right"` | `"center"`. |
+  | `title_size`, `description_size` | Integer, 10–48 | `25` and `15` pixels. |
+  | `title_color`, `description_color` | `#RRGGBB` | `"#232237"` and `"#77778B"`. |
+  | `title_x`, `title_y`, `description_x`, `description_y` | Integer, 4–96 | Text positions as percentages of the card. X defaults to 50; Y defaults depend on the slide layout. |
+  | `title_alignment`, `description_alignment` | `"left"`, `"center"`, or `"right"` | Inherit `text_alignment` or default to `"center"`. |
+  | `title_bold`, `description_bold` | Boolean | `true` and `false`. Controls each text layer's weight. |
+  | `text_elements` | Array, up to 8 objects | Additional text layers. Each object has `text` (up to 240 characters), `x` and `y` (4–96), `size` (10–48), `color` (`#RRGGBB`), `alignment` (`"left"`, `"center"`, `"right"`), and `bold` (boolean). |
   | `card_color` | `#RRGGBB` | `"#FFFFFF"`. |
-  | `card_radius` | Integer, 0–40 | `28` pixels. |
+  | `card_radius` | Integer, 0–40 | `24` pixels. |
   | `card_shadow` | Boolean | `true`. |
+  | `card_width`, `card_height` | Integer, 40–100 | `88` and `78` percent of the available slide canvas. |
 
   For an image slide, set `"image": true` and upload the matching zero-based
   image name: `--name slide-0` for the first slide, `--name slide-1` for the
@@ -256,7 +264,8 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
       "button_x": 50,
       "button_y": 88,
       "show_skip": true,
-      "use_cards": true
+      "use_cards": true,
+      "slide_transition": "cards"
     },
     "onboarding": [
       {
@@ -269,7 +278,32 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
         "text_alignment": "center",
         "card_color": "#FFFFFF",
         "card_radius": 24,
-        "card_shadow": true
+        "card_shadow": true,
+        "card_width": 88,
+        "card_height": 78,
+        "title_size": 25,
+        "title_color": "#232237",
+        "title_x": 50,
+        "title_y": 42,
+        "title_alignment": "center",
+        "title_bold": true,
+        "description_size": 15,
+        "description_color": "#77778B",
+        "description_x": 50,
+        "description_y": 65,
+        "description_alignment": "center",
+        "description_bold": false,
+        "text_elements": [
+          {
+            "text": "A message you can move",
+            "x": 50,
+            "y": 82,
+            "size": 18,
+            "color": "#5B4DFF",
+            "alignment": "center",
+            "bold": true
+          }
+        ]
       }
     ],
     "offline": {
@@ -365,18 +399,28 @@ Intel macOS and Linux ARM are not currently supported.
    - **Overview**: edit the app name, website URL, or package ID.
    - **Icon**: use your website favicon or upload a square PNG or JPEG.
    - **Splash**: see [Customize the splash screen](#customize-the-splash-screen).
-   - **Onboarding**: create up to five welcome slides and [customize the Continue button](#customize-the-continue-button).
+   - **Onboarding**: create and style up to five welcome slides with the [visual editor](#customize-onboarding-slides).
    - **Notifications**: add the Firebase configuration file for your app if you use Firebase.
    - **Offline**: choose a GitHub site, upload a ZIP containing `index.html`, or edit the offline message.
 5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
 
 App settings are saved to your A-LEX account. APKs, generated projects, and signing keystores stay on the computer that builds them.
 
+## Customize onboarding slides
+
+1. Open **Onboarding** and select a slide from **Your slides**. Add up to five slides and drag them to reorder.
+2. Tap a heading or description in the preview to edit its wording, size, color, alignment, weight, and position. Drag a text layer directly on the preview to move it.
+3. Use **Add text** to create up to eight extra text layers on a slide. Open **Slide content, image & card settings** to choose its layout, image, card color, rounded corners, shadow, and card width or height.
+4. Choose **Full screen** to work on a larger preview. **Screen & button settings** contains the shared colors, skip button, continue-button style, and one of seven slide transitions: Cards, Fade, Slide, Zoom, Flip, Rotate, or Rise.
+5. Save the design before building. The saved text positions and styling are included in the next Android APK.
+
+The preview positions text relative to the card. If **Show a card behind slide content** is turned off, text positions use the full slide canvas.
+
 ## Customize the splash screen
 
 1. Open your app and select **Splash**.
-2. Select **Refresh website defaults** to fetch the website title, favicon, and social preview image. Choose one of the fetched images from **Background image**, or choose **Upload a splash image** and select a PNG, JPG, or WebP file (up to 10 MB).
-3. Turn **Show background image** on or off. You can also independently enable **Overlay fetched website icon** and **Show website title**.
+2. Select **Refresh website details** to fetch the website title, favicon, and social preview image. Choose a found website image, or select **Upload an image** and choose a PNG, JPG, or WebP file (up to 10 MB).
+3. Turn **Use the selected image** on or off. Under **Add your branding**, independently show the website icon and name.
 4. Adjust **Time on screen**, check the live preview, and select **Save splash screen**.
 
 You can use a solid-color splash by turning off the background image. The splash settings are saved with the app and applied to its next build.

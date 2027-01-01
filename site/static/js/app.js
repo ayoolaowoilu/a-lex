@@ -488,8 +488,8 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
     id: 'settings-json',
     category: 'CONFIGURATION',
     title: 'App settings and settings.json',
-    summary: 'Configure splash, onboarding, and offline behavior with the dashboard or JSON.',
-    keywords: 'settings json splash duration image image_source site-logo site-hero onboarding button primary_color secondary_color background button_color_source button_style radius width label skip cards slide layout image_fit image_position text_alignment offline source github upload repository branch directory configure',
+    summary: 'Configure splash, onboarding, movable text layers, slide transitions, and offline behavior.',
+    keywords: 'settings json splash duration image image_source site-logo site-hero onboarding button primary_color secondary_color background button_color_source button_style radius width label skip cards slide layout image_fit image_position text_alignment text_elements title_size title_color title_x title_y description_size description_color slide_transition fade slide zoom flip rotate rise configure',
     content: `
       <p class="docs-lead">The dashboard is the easiest way to edit settings. For automation, use a UTF-8 JSON file and run <code>alex configure --app-id "&lt;APP_ID&gt;" --file "settings.json"</code>. Use double-quoted keys and strings, no comments or trailing commas. The command merges supplied object keys into saved settings; an <code>onboarding</code> array replaces the slide list. Omitted values keep their defaults.</p>
       <div class="docs-callout"><strong>JSON value types matter</strong><span>Colors use six-digit <code>#RRGGBB</code> strings, switches use <code>true</code>/<code>false</code>, and numeric values are JSON numbers (not quoted strings). The generated Android app ignores unknown settings.</span></div>
@@ -513,17 +513,24 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
           <tr><td><code>button_label</code>, <code>finish_label</code></td><td>1–32 characters · defaults <code>Continue</code>, <code>Get started</code></td><td>Labels before the last slide and on the final slide.</td></tr>
           <tr><td><code>button_placement</code>, <code>button_x</code>, <code>button_y</code></td><td><code>top</code>/<code>bottom</code> · default bottom; coordinates 0–100 · defaults 50 and 88 (top placement defaults y to 14)</td><td>Default vertical placement and button position as screen percentages.</td></tr>
           <tr><td><code>show_skip</code>, <code>use_cards</code></td><td>Boolean · both default <code>true</code></td><td>Show Skip and put slide content on cards.</td></tr>
+          <tr><td><code>slide_transition</code></td><td><code>cards</code>, <code>fade</code>, <code>slide</code>, <code>zoom</code>, <code>flip</code>, <code>rotate</code>, or <code>rise</code> · default <code>cards</code></td><td>Transition effect when moving between onboarding slides.</td></tr>
         </tbody></table></div>
       </details>
       <details class="docs-details"><summary>Onboarding slides · <code>onboarding</code></summary>
-        <p>An array of up to five slide objects; an empty array uses a welcome slide from the website metadata.</p>
+        <p>An array of up to five slide objects; an empty array uses a welcome slide from the website metadata. In the dashboard preview, tap a heading or description to edit it, drag it to position it, or use <b>Add text</b> for up to eight extra text layers per slide. Card width and height are percentages of the slide canvas.</p>
         <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
           <tr><td><code>title</code>, <code>description</code></td><td>Text · title defaults to <code>Welcome</code>; description defaults empty</td><td>Slide heading and supporting copy.</td></tr>
           <tr><td><code>layout</code></td><td><code>text</code>, <code>image</code>, <code>mixed</code> · default text</td><td>Text only, artwork only, or both.</td></tr>
           <tr><td><code>image</code></td><td>Boolean · default <code>false</code></td><td>Enable artwork on the slide.</td></tr>
           <tr><td><code>image_fit</code>, <code>image_position</code></td><td><code>cover</code>/<code>contain</code>/<code>fill</code> · default cover; <code>top</code>/<code>center</code>/<code>bottom</code> · default center</td><td>Artwork crop/fit and focal position.</td></tr>
           <tr><td><code>text_alignment</code></td><td><code>left</code>, <code>center</code>, <code>right</code> · default center</td><td>Align slide text.</td></tr>
-          <tr><td><code>card_color</code>, <code>card_radius</code>, <code>card_shadow</code></td><td>Hex color · default <code>#FFFFFF</code>; integer 0–40 · default 28; boolean · default true</td><td>Card surface color, radius in pixels, and shadow.</td></tr>
+          <tr><td><code>title_size</code>, <code>description_size</code></td><td>Integer 10–48 · defaults 25 and 15</td><td>Text size in scaled pixels.</td></tr>
+          <tr><td><code>title_color</code>, <code>description_color</code></td><td>Hex colors · defaults <code>#232237</code> and <code>#77778B</code></td><td>Independent heading and description colors.</td></tr>
+          <tr><td><code>title_x</code>, <code>title_y</code>, <code>description_x</code>, <code>description_y</code></td><td>Integer 4–96 · positions default to the center and layout-specific vertical positions</td><td>Text positions as percentages of the card. Dragging text in the dashboard updates these values.</td></tr>
+          <tr><td><code>title_alignment</code>, <code>description_alignment</code>, <code>title_bold</code>, <code>description_bold</code></td><td>Alignment <code>left</code>/<code>center</code>/<code>right</code>; bold values are booleans</td><td>Per-layer alignment and weight.</td></tr>
+          <tr><td><code>text_elements</code></td><td>Array of up to eight objects: <code>text</code> (up to 240 chars), <code>x</code>/<code>y</code> (4–96), <code>size</code> (10–48), <code>color</code> (#RRGGBB), <code>alignment</code>, <code>bold</code></td><td>Additional movable text layers created with Add text. Each object defaults to center position, 20px, centered alignment, and not bold.</td></tr>
+          <tr><td><code>card_color</code>, <code>card_radius</code>, <code>card_shadow</code></td><td>Hex color · default <code>#FFFFFF</code>; integer 0–40 · default 24; boolean · default true</td><td>Card surface color, radius in pixels, and shadow.</td></tr>
+          <tr><td><code>card_width</code>, <code>card_height</code></td><td>Integer 40–100 · defaults 88 and 78</td><td>Card dimensions as percentages of the available slide canvas.</td></tr>
         </tbody></table></div>
         <p>For slide images, use <code>alex upload-media --app-id "&lt;APP_ID&gt;" --name slide-0 --src "welcome.png"</code> (names run from <code>slide-0</code> to <code>slide-4</code>).</p>
       </details>
@@ -1297,55 +1304,90 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const imageEnabled = splash.image === true;
     const imageUrl = bust(source === 'site-logo' ? `/api/apps/${id}/media/site-logo` : source === 'site-hero' ? `/api/apps/${id}/media/site-hero` : `/api/apps/${id}/media/splash`);
     el.innerHTML = `<section class="panel">
-      <h2>Your opening moment</h2>
-      <p>Start with your website artwork, then decide whether the splash is image-only, branded, or both.</p>
-      <div class="splash-controls">
-        <div class="field"><label>Background image</label><select id="splash-source" name="image_source"><option value="upload" ${source === 'upload' ? 'selected' : ''}>Upload a splash image</option>${metadata.icon_available ? `<option value="site-logo" ${source === 'site-logo' ? 'selected' : ''}>Website favicon / logo</option>` : ''}${metadata.hero_available ? `<option value="site-hero" ${source === 'site-hero' ? 'selected' : ''}>Website social preview image</option>` : ''}</select></div>
-        <label class="skip-setting"><input id="splash-image-enabled" name="image" type="checkbox" ${imageEnabled ? 'checked' : ''}><span><b>Show background image</b><small>Turn this off for a clean, solid-color splash.</small></span></label>
-        <label class="skip-setting"><input id="splash-show-icon" name="show_site_icon" type="checkbox" ${splash.show_site_icon === true ? 'checked' : ''} ${metadata.icon_available ? '' : 'disabled'}><span><b>Overlay fetched website icon</b><small>${metadata.icon_available ? 'Use the favicon as a centered brand mark.' : 'No website icon found yet.'}</small></span></label>
-        <label class="skip-setting"><input id="splash-show-text" name="show_text" type="checkbox" ${splash.show_text === true ? 'checked' : ''}><span><b>Show website title</b><small>Uses “${esc(metadata.title || a.name)}” as the splash caption.</small></span></label>
-        <div class="field splash-upload"><label class="upload-tile"><input id="splash-image" type="file" accept="image/png,image/jpeg,image/webp"><span class="upload-plus">＋</span><strong>Choose splash image</strong><small>PNG, JPG or WebP · up to 10 MB</small></label></div>
+      <header class="splash-heading">
+        <span class="splash-heading-icon">${icons.sparkles}</span>
+        <div><span class="splash-eyebrow">FIRST IMPRESSION</span><h2>Design your splash screen</h2><p>Choose a background, add your site branding, and check the phone preview before saving.</p></div>
+      </header>
+      <div class="splash-editor-layout">
+        <div class="splash-steps">
+          <section class="splash-step-card">
+            <div class="splash-step-title"><span>01</span><div><h3>Choose a background</h3><p>Pick an image or keep a simple color screen.</p></div></div>
+            <div class="field"><label for="splash-source">Image source</label><select id="splash-source" name="image_source"><option value="upload" ${source === 'upload' ? 'selected' : ''}>Upload an image</option>${metadata.icon_available ? `<option value="site-logo" ${source === 'site-logo' ? 'selected' : ''}>Website logo or favicon</option>` : ''}${metadata.hero_available ? `<option value="site-hero" ${source === 'site-hero' ? 'selected' : ''}>Website preview image</option>` : ''}</select><small class="splash-field-help">A-LEX can use an uploaded picture or artwork already found on your website.</small></div>
+            <label class="skip-setting splash-toggle"><input id="splash-image-enabled" name="image" type="checkbox" ${imageEnabled ? 'checked' : ''}><span><b>Use the selected image</b><small>Turn off for a clean, solid-color background.</small></span></label>
+            <div class="field splash-upload"><label class="upload-tile"><input id="splash-image" type="file" accept="image/png,image/jpeg,image/webp"><span class="upload-plus">＋</span><strong>Choose splash image</strong><small>PNG, JPG or WebP · up to 10 MB</small></label></div>
+          </section>
+          <section class="splash-step-card">
+            <div class="splash-step-title"><span>02</span><div><h3>Add your branding</h3><p>These details are taken from your website.</p></div></div>
+            <label class="skip-setting splash-toggle"><input id="splash-show-icon" name="show_site_icon" type="checkbox" ${splash.show_site_icon === true ? 'checked' : ''} ${metadata.icon_available ? '' : 'disabled'}><span><b>Show your website icon</b><small>${metadata.icon_available ? 'Places your favicon in the center of the screen.' : 'No website icon found. Refresh website details to check again.'}</small></span></label>
+            <label class="skip-setting splash-toggle"><input id="splash-show-text" name="show_text" type="checkbox" ${splash.show_text === true ? 'checked' : ''}><span><b>Show your website name</b><small>Displays “${esc(metadata.title || a.name)}” near the bottom.</small></span></label>
+          </section>
+          <section class="splash-step-card splash-timing-card">
+            <div class="splash-step-title"><span>03</span><div><h3>Set the timing</h3><p>How long the splash appears before your website opens.</p></div></div>
+            <div class="field splash-duration-field"><label for="duration">Time on screen <strong id="duration-label">${(Number(splash.duration || 2200) / 1000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')} seconds</strong></label><input id="duration" name="duration" type="range" min="1000" max="5000" step="100" value="${splash.duration || 2200}"><div class="range-ends"><span>1 second</span><span>5 seconds</span></div></div>
+          </section>
+        </div>
+        <aside class="splash-preview-column">
+          <div class="splash-preview-card">
+            <div class="splash-preview-heading"><span class="preview-kicker">LIVE PREVIEW</span><span class="splash-live-dot">Updates as you edit</span></div>
+            <div class="splash-preview"><div class="splash-device"><img id="splash-preview-image" class="${imageEnabled ? '' : 'hidden'}" src="${imageEnabled ? imageUrl : gif('splash')}" alt="Splash screen preview">${splash.show_site_icon && metadata.icon_available ? `<img class="splash-device-icon" id="splash-preview-icon" src="/api/apps/${id}/media/site-logo" alt="">` : ''}<span class="${splash.show_text ? '' : 'hidden'}" id="splash-preview-title">${esc(metadata.title || a.name)}</span></div></div>
+            <div class="splash-meta"><strong>${metadata.icon_available ? '✓ Website icon found' : 'Website icon not found'} · ${metadata.hero_available ? '✓ Preview image found' : 'No preview image'}</strong><p>${esc(metadata.description || 'Refresh website details to check its title, description, icon, and preview image.')}</p><button class="secondary" id="refresh-site-defaults" type="button">Refresh website details</button><div class="form-feedback" id="defaults-error"></div></div>
+          </div>
+        </aside>
       </div>
-      <div class="splash-workspace">
-        <div class="splash-preview"><span class="preview-kicker">LIVE PREVIEW</span><div class="splash-device"><img id="splash-preview-image" class="${imageEnabled ? '' : 'hidden'}" src="${imageEnabled ? imageUrl : gif('splash')}" alt="Splash screen preview">${splash.show_site_icon && metadata.icon_available ? `<img class="splash-device-icon" id="splash-preview-icon" src="/api/apps/${id}/media/site-logo" alt="">` : ''}<span class="${splash.show_text ? '' : 'hidden'}" id="splash-preview-title">${esc(metadata.title || a.name)}</span></div></div>
-        <div class="splash-meta"><strong>${metadata.icon_available ? 'Website icon found' : 'Website icon not found'} · ${metadata.hero_available ? 'Social preview found' : 'No social preview image'}</strong><p>${esc(metadata.description || 'Refresh website defaults to check its title, description, favicon, and social preview image.')}</p><button class="secondary" id="refresh-site-defaults" type="button">Refresh website defaults</button><div class="form-feedback" id="defaults-error"></div></div>
-      </div>
-      <div class="field"><label>Time on screen · <span id="duration-label">${(Number(splash.duration || 2200) / 1000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}s</span></label><input id="duration" name="duration" type="range" min="1000" max="5000" step="250" value="${splash.duration || 2200}"></div>
       <div class="form-feedback" id="splash-error"></div>
-      <button id="save-splash" type="button">Save splash screen</button>
+      <div class="splash-save-row"><span>Changes are used in your next APK build.</span><button id="save-splash" type="button">Save splash screen</button></div>
     </section>`;
   }
 
   if (tab === 'Onboarding') {
     const metadata = a.config_json?.site_metadata || {};
     const saved = a.config_json?.onboarding || [];
-    const onboarding = saved.length ? saved : [{ title: metadata.title || a.name, description: metadata.description || 'A better way to experience our website.', layout: 'text', card_color: '#FFFFFF', card_radius: 24, card_shadow: true }];
+    const onboarding = saved.length ? saved : [{ title: metadata.title || a.name, description: metadata.description || 'A better way to experience our website.', layout: 'text', card_color: '#FFFFFF', card_radius: 24, card_shadow: true, card_width: 88, card_height: 78 }];
     const design = a.config_json?.onboarding_settings || {};
     const color = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
     el.innerHTML = `<section class="panel">
-      <div class="onboarding-heading"><div><h2>First-run story</h2><p>Set a calm color palette, choose a flat button style, and decide whether slides sit in cards.</p></div><span class="design-badge">LIVE PREVIEW</span></div>
-      <section class="design-settings">
-        <div class="design-group"><h3>Color palette</h3><div class="design-settings-grid"><div class="field"><label>Primary color</label><div class="color-setting"><input name="primary_color" type="color" value="${color(design.primary_color, '#5B4DFF')}"><span>Main brand accent</span></div></div><div class="field"><label>Secondary color</label><div class="color-setting"><input name="secondary_color" type="color" value="${color(design.secondary_color, '#475569')}"><span>Supporting accent</span></div></div><div class="field"><label>Screen background</label><div class="color-setting"><input name="background" type="color" value="${color(design.background, '#FAF9FF')}"><span>Onboarding canvas</span></div></div></div></div>
-        <div class="design-group"><h3>Continue button</h3><div class="design-settings-grid"><div class="field"><label>Button color</label><select name="button_color_source"><option value="primary" ${!design.button_color_source || design.button_color_source === 'primary' ? 'selected' : ''}>Primary color</option><option value="secondary" ${design.button_color_source === 'secondary' ? 'selected' : ''}>Secondary color</option><option value="custom" ${design.button_color_source === 'custom' ? 'selected' : ''}>Custom color</option></select></div><div class="field custom-button-color" ${design.button_color_source === 'custom' ? '' : 'hidden'}><label>Custom button color</label><div class="color-setting"><input name="button_color" type="color" value="${color(design.button_color, '#5B4DFF')}"><span>Button fill / outline</span></div></div><div class="field"><label>Button text color</label><div class="color-setting"><input name="button_text_color" type="color" value="${color(design.button_text_color, '#FFFFFF')}"><span>Used on solid buttons</span></div></div><div class="field"><label>Button style</label><select name="button_style"><option value="filled" ${!design.button_style || design.button_style === 'filled' ? 'selected' : ''}>Solid</option><option value="outline" ${design.button_style === 'outline' ? 'selected' : ''}>Outline</option><option value="text" ${design.button_style === 'text' ? 'selected' : ''}>Text only</option></select></div><div class="field"><label>Corner radius · <span data-range-label="button_radius">${design.button_radius ?? 10}px</span></label><input name="button_radius" type="range" min="0" max="28" value="${design.button_radius ?? 10}"></div><div class="field"><label>Button width · <span data-range-label="button_width">${design.button_width || 66}%</span></label><input name="button_width" type="range" min="25" max="100" value="${design.button_width || 66}"></div><div class="field"><label>Text size · <span data-range-label="button_text_size">${design.button_text_size || 14}px</span></label><input name="button_text_size" type="range" min="10" max="24" value="${design.button_text_size || 14}"></div><div class="field"><label>Continue label</label><input name="button_label" maxlength="32" value="${esc(design.button_label || 'Continue')}"></div><div class="field"><label>Final label</label><input name="finish_label" maxlength="32" value="${esc(design.finish_label || 'Get started')}"></div></div><div class="button-position-controls"><label>Horizontal <input id="button-x" type="range" min="4" max="96" value="${design.button_x ?? 50}"></label><label>Vertical <input id="button-y" type="range" min="8" max="94" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}"></label></div></div>
-        <div class="design-group"><h3>Slide cards</h3><label class="skip-setting"><input name="use_cards" type="checkbox" ${design.use_cards === false ? '' : 'checked'}><span><b>Show a card behind slide content</b><small>Turn this off for a clean, edge-to-edge slide. Adjust card color, image fit, corners and shadow per slide.</small></span></label><label class="skip-setting"><input name="show_skip" type="checkbox" ${design.show_skip === false ? '' : 'checked'}><span><b>Show “Skip”</b><small>Let users jump straight to the website.</small></span></label></div>
-        <input name="button_x" type="hidden" value="${design.button_x ?? 50}"><input name="button_y" type="hidden" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}">
-      </section>
-      <div class="onboarding-workspace">
-        <div class="slide-editors" id="slides">${onboarding.map((s, i) => slideMarkup(s, i)).join('')}</div>
-        <div class="onboarding-preview-panel">
-          <span class="preview-kicker">LIVE PHONE PREVIEW · DRAG TO REPOSITION</span>
+      <header class="onboarding-heading"><div><span class="splash-eyebrow">MAKE IT YOURS</span><h2>Build your welcome slides</h2><p>Choose a slide, then edit its text right on the preview. Drag text to place it where you want.</p></div><span class="design-badge">LIVE PREVIEW</span></header>
+      <div class="onboarding-workspace onboarding-editor-layout">
+        <aside class="onboarding-sidebar">
+          <section class="slide-library">
+            <div class="slide-library-heading"><div><h3>Your slides</h3><p>Click a slide to edit it. Drag to reorder.</p></div><span class="slide-count" id="slide-count">${onboarding.length} / 5</span></div>
+            <div class="slide-editors" id="slides">${onboarding.map((s, i) => slideMarkup(s, i)).join('')}</div>
+            <button type="button" class="secondary add-slide-button" id="add-slide">＋ Add slide</button>
+          </section>
+          <details class="onboarding-settings-details">
+            <summary><span class="settings-summary-icon">${icons.settings}</span><span><b>Screen & button settings</b><small>Colors, motion, and navigation controls</small></span></summary>
+            <section class="design-settings">
+              <div class="design-group"><h3>Screen colors</h3><div class="design-settings-grid"><div class="field"><label>Primary color</label><div class="color-setting"><input name="primary_color" type="color" value="${color(design.primary_color, '#5B4DFF')}"><span>Main brand accent</span></div></div><div class="field"><label>Secondary color</label><div class="color-setting"><input name="secondary_color" type="color" value="${color(design.secondary_color, '#475569')}"><span>Supporting accent</span></div></div><div class="field"><label>Screen background</label><div class="color-setting"><input name="background" type="color" value="${color(design.background, '#FAF9FF')}"><span>Area around each slide</span></div></div></div></div>
+              <div class="design-group"><h3>Slide transition</h3><div class="field"><label for="slide-transition">How slides switch</label><select id="slide-transition" name="slide_transition"><option value="cards" ${!design.slide_transition || design.slide_transition === 'cards' ? 'selected' : ''}>Cards</option><option value="fade" ${design.slide_transition === 'fade' ? 'selected' : ''}>Fade</option><option value="slide" ${design.slide_transition === 'slide' ? 'selected' : ''}>Slide</option><option value="zoom" ${design.slide_transition === 'zoom' ? 'selected' : ''}>Zoom</option><option value="flip" ${design.slide_transition === 'flip' ? 'selected' : ''}>Flip</option><option value="rotate" ${design.slide_transition === 'rotate' ? 'selected' : ''}>Rotate</option><option value="rise" ${design.slide_transition === 'rise' ? 'selected' : ''}>Rise</option></select><small class="splash-field-help">Pick one of seven motion styles for your published app.</small></div></div>
+              <div class="design-group"><h3>Continue button</h3><div class="design-settings-grid"><div class="field"><label>Button color</label><select name="button_color_source"><option value="primary" ${!design.button_color_source || design.button_color_source === 'primary' ? 'selected' : ''}>Primary color</option><option value="secondary" ${design.button_color_source === 'secondary' ? 'selected' : ''}>Secondary color</option><option value="custom" ${design.button_color_source === 'custom' ? 'selected' : ''}>Custom color</option></select></div><div class="field custom-button-color" ${design.button_color_source === 'custom' ? '' : 'hidden'}><label>Custom button color</label><div class="color-setting"><input name="button_color" type="color" value="${color(design.button_color, '#5B4DFF')}"><span>Button fill / outline</span></div></div><div class="field"><label>Button text color</label><div class="color-setting"><input name="button_text_color" type="color" value="${color(design.button_text_color, '#FFFFFF')}"><span>Used on solid buttons</span></div></div><div class="field"><label>Button style</label><select name="button_style"><option value="filled" ${!design.button_style || design.button_style === 'filled' ? 'selected' : ''}>Solid</option><option value="outline" ${design.button_style === 'outline' ? 'selected' : ''}>Outline</option><option value="text" ${design.button_style === 'text' ? 'selected' : ''}>Text only</option></select></div><div class="field"><label>Corner radius · <span data-range-label="button_radius">${design.button_radius ?? 10}px</span></label><input name="button_radius" type="range" min="0" max="28" value="${design.button_radius ?? 10}"></div><div class="field"><label>Button width · <span data-range-label="button_width">${design.button_width || 66}%</span></label><input name="button_width" type="range" min="25" max="100" value="${design.button_width || 66}"></div><div class="field"><label>Text size · <span data-range-label="button_text_size">${design.button_text_size || 14}px</span></label><input name="button_text_size" type="range" min="10" max="24" value="${design.button_text_size || 14}"></div><div class="field"><label>Continue label</label><input name="button_label" maxlength="32" value="${esc(design.button_label || 'Continue')}"></div><div class="field"><label>Final label</label><input name="finish_label" maxlength="32" value="${esc(design.finish_label || 'Get started')}"></div></div><div class="button-position-controls"><label>Horizontal <input id="button-x" type="range" min="4" max="96" value="${design.button_x ?? 50}"></label><label>Vertical <input id="button-y" type="range" min="8" max="94" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}"></label></div></div>
+              <div class="design-group"><h3>Navigation</h3><label class="skip-setting"><input name="use_cards" type="checkbox" ${design.use_cards === false ? '' : 'checked'}><span><b>Show a card behind slide content</b><small>Turn this off for an edge-to-edge design. Card size and shape are set per slide.</small></span></label><label class="skip-setting"><input name="show_skip" type="checkbox" ${design.show_skip === false ? '' : 'checked'}><span><b>Show “Skip”</b><small>Let users jump straight to the website.</small></span></label></div>
+              <input name="button_x" type="hidden" value="${design.button_x ?? 50}"><input name="button_y" type="hidden" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}">
+            </section>
+          </details>
+        </aside>
+        <section class="onboarding-preview-panel" id="preview-panel">
+          <div class="preview-toolbar"><p><b>Preview canvas</b><span>Tap any text to edit · drag to move</span></p><div><button type="button" class="secondary" id="add-preview-text">＋ Add text</button><button type="button" class="secondary" id="expand-preview" aria-expanded="false">⛶ Full screen</button></div></div>
           <div class="onboarding-phone" id="onboarding-phone">
             <div class="phone-camera"></div>
-            <div class="phone-slide" id="phone-slide"></div>
+            <div class="phone-canvas"><div class="phone-slide transition-cards" id="phone-slide"></div></div>
             <div class="phone-dots" id="phone-dots"></div>
             <div class="phone-footer"><span id="preview-step">01 / 01</span></div>
             <button type="button" class="phone-skip" id="phone-skip">Skip</button>
             <div class="phone-actions" id="phone-actions"><button type="button" class="phone-next" id="preview-next">Continue&nbsp; →</button></div>
           </div>
-          <div class="preview-controls"><button type="button" class="secondary" id="preview-prev">←</button><span id="preview-caption">Slide preview</span><button type="button" class="secondary" id="preview-forward">→</button></div>
-        </div>
+          <div class="preview-controls"><button type="button" class="secondary" id="preview-prev" aria-label="Previous slide">←</button><span id="preview-caption">Slide preview</span><button type="button" class="secondary" id="preview-forward" aria-label="Next slide">→</button></div>
+          <div class="editor-hint"><span aria-hidden="true">ⓘ</span><span><b>Quick tip</b> Select a heading or description to change its text, size, color, and alignment. Drag it to position it. Use <b>＋ Add text</b> for another text layer.</span></div>
+        </section>
       </div>
-      <div class="inline slide-actions"><button type="button" class="secondary" id="add-slide">＋ Add slide</button><button type="button" id="save-slides">Save onboarding design</button></div>
+      <div class="text-inspector" id="text-inspector" hidden>
+        <div class="text-inspector-heading"><div><span class="inspector-eyebrow">TEXT LAYER</span><strong data-inspector-title>Heading</strong></div><button type="button" class="icon-button" data-inspector-close aria-label="Close text editor">×</button></div>
+        <label class="inspector-text-field">Text<textarea data-inspector-text rows="2" maxlength="240"></textarea></label>
+        <div class="inspector-style-grid"><label>Text size <span data-inspector-size-label></span><input data-inspector-size type="range" min="10" max="48"></label><label>Color<input data-inspector-color type="color"></label></div>
+        <div class="inspector-style-grid"><label>Alignment<select data-inspector-align><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label class="inspector-bold"><input data-inspector-bold type="checkbox"><span>Bold</span></label></div>
+        <div class="inspector-position-grid"><label>Horizontal<input data-inspector-x type="range" min="4" max="96"></label><label>Vertical<input data-inspector-y type="range" min="4" max="96"></label></div>
+        <button type="button" class="secondary inspector-delete" data-inspector-delete hidden>Remove text layer</button>
+      </div>
+      <div class="inline slide-actions"><button type="button" id="save-slides">Save onboarding design</button></div>
       <div class="form-feedback" id="slides-error"></div>
     </section>`;
   }
@@ -1685,12 +1727,16 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   const slideList = el.querySelector('#slides');
   let draggedSlide = null;
   let previewIndex = 0;
+  let selectedText = null;
+  let movingText = null;
+  let lastAnimatedSlide = -1;
+  let lastAnimatedTransition = '';
   const slidesNow = () => slideList ? [...slideList.querySelectorAll('.slide-editor')] : [];
   const designForm = el.querySelector('.design-settings');
-  const designField = name => designForm.querySelector(`[name="${name}"]`);
+  const designField = name => designForm?.querySelector(`[name="${name}"]`);
   const designNow = () => {
     const numeric = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius'];
-    const names = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius', 'button_style', 'button_color_source', 'button_color', 'button_text_color', 'button_label', 'finish_label', 'primary_color', 'secondary_color', 'background', 'show_skip', 'use_cards'];
+    const names = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius', 'button_style', 'button_color_source', 'button_color', 'button_text_color', 'button_label', 'finish_label', 'primary_color', 'secondary_color', 'background', 'show_skip', 'use_cards', 'slide_transition'];
     return Object.fromEntries(names.map(name => {
       const field = designField(name);
       return [name, field.type === 'checkbox' ? field.checked : numeric.includes(name) ? Number(field.value) : field.value];
@@ -1715,6 +1761,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     next.style.borderWidth = settings.button_style === 'outline' ? '1px' : '0';
     next.style.color = settings.button_style === 'filled' ? settings.button_text_color : buttonColor;
     next.textContent = previewIndex === slidesNow().length - 1 ? settings.finish_label : settings.button_label;
+    el.querySelector('#onboarding-phone').style.backgroundColor = settings.background;
     el.querySelector('#phone-skip').hidden = !settings.show_skip;
     el.querySelector('#phone-skip').style.color = settings.primary_color;
     designForm.querySelector('.custom-button-color').hidden = settings.button_color_source !== 'custom';
@@ -1726,18 +1773,131 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     el.querySelector('[data-range-label="button_radius"]').textContent = `${settings.button_radius}px`;
   };
   const slidesSaveBtn = el.querySelector('#save-slides');
-  designForm?.addEventListener('input', () => { paintDesign(); markDirty(slidesSaveBtn); });
-  designForm?.addEventListener('change', () => { paintDesign(); markDirty(slidesSaveBtn); });
-  const paintCardMode = () => {
-    const preview = el.querySelector('#onboarding-phone');
-    if (preview && designForm) preview.classList.toggle('no-cards', !designField('use_cards').checked);
-  };
-  designForm?.addEventListener('input', paintCardMode);
-  designForm?.addEventListener('change', paintCardMode);
+  designForm?.addEventListener('input', () => { paintPhone(); markDirty(slidesSaveBtn); });
+  designForm?.addEventListener('change', () => { paintPhone(); markDirty(slidesSaveBtn); });
   el.querySelector('#button-x')?.addEventListener('input', e => { designField('button_x').value = e.target.value; paintDesign(); markDirty(slidesSaveBtn); });
   el.querySelector('#button-y')?.addEventListener('input', e => { designField('button_y').value = e.target.value; paintDesign(); markDirty(slidesSaveBtn); });
 
   const phone = el.querySelector('#onboarding-phone');
+  const phoneSlide = el.querySelector('#phone-slide');
+  const textInspector = el.querySelector('#text-inspector');
+  const textInspectorField = name => textInspector?.querySelector(`[data-inspector-${name}]`);
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || min));
+  const readNumber = (card, name, fallback, min, max) => clamp(card.querySelector(`[name="${name}"]`)?.value, min, max) || fallback;
+  const writeNumber = (card, name, value) => {
+    const field = card?.querySelector(`[name="${name}"]`);
+    if (field) field.value = String(value);
+  };
+  const readBool = (card, name, fallback = false) => card.querySelector(`[name="${name}"]`)?.checked ?? fallback;
+  const readTextElements = card => {
+    try {
+      const value = JSON.parse(card.querySelector('[name="text_elements"]')?.value || '[]');
+      if (!Array.isArray(value)) return [];
+      return value.slice(0, 8).filter(item => item && typeof item === 'object').map((item, index) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : `custom-${index + 1}`,
+        text: String(item.text || '').slice(0, 240),
+        x: clamp(item.x ?? 50, 4, 96),
+        y: clamp(item.y ?? 50, 4, 96),
+        size: clamp(item.size ?? 20, 10, 48),
+        color: /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : '#FFFFFF',
+        alignment: ['left', 'center', 'right'].includes(item.alignment) ? item.alignment : 'center',
+        bold: item.bold === true,
+      })).filter(item => item.text.trim());
+    } catch (error) {
+      console.warn('Could not read onboarding text layers:', error);
+      return [];
+    }
+  };
+  const writeTextElements = (card, items) => {
+    const field = card.querySelector('[name="text_elements"]');
+    if (field) field.value = JSON.stringify(items.slice(0, 8));
+  };
+  const updateSlideSummary = card => {
+    if (!card) return;
+    const title = card.querySelector('[name="title"]')?.value.trim();
+    const summary = card.querySelector('[data-slide-title]');
+    if (summary) summary.textContent = title || 'Untitled slide';
+  };
+  const inspectorRecord = () => {
+    if (!selectedText) return null;
+    const card = slidesNow()[previewIndex];
+    if (!card) return null;
+    if (selectedText.kind === 'title' || selectedText.kind === 'description') {
+      const prefix = selectedText.kind;
+      return {
+        card, kind: prefix, textField: card.querySelector(`[name="${prefix}"]`),
+        text: card.querySelector(`[name="${prefix}"]`)?.value || '',
+        x: readNumber(card, `${prefix}_x`, 50, 4, 96),
+        y: readNumber(card, `${prefix}_y`, prefix === 'title' ? 60 : 83, 4, 96),
+        size: readNumber(card, `${prefix}_size`, prefix === 'title' ? 25 : 15, 10, 48),
+        color: card.querySelector(`[name="${prefix}_color"]`)?.value || (prefix === 'title' ? '#232237' : '#77778B'),
+        alignment: card.querySelector(`[name="${prefix}_alignment"]`)?.value || card.querySelector('[name="text_alignment"]')?.value || 'center',
+        bold: readBool(card, `${prefix}_bold`, prefix === 'title'),
+      };
+    }
+    const item = readTextElements(card).find(candidate => candidate.id === selectedText.id);
+    return item ? { card, kind: 'custom', ...item } : null;
+  };
+  const paintInspector = (anchorX, anchorY) => {
+    const record = inspectorRecord();
+    if (!record || !textInspector) {
+      if (textInspector) textInspector.hidden = true;
+      return;
+    }
+    textInspector.hidden = false;
+    textInspector.querySelector('[data-inspector-title]').textContent = record.kind === 'custom' ? 'Text layer' : record.kind === 'title' ? 'Heading' : 'Description';
+    textInspectorField('text').value = record.text;
+    textInspectorField('size').value = record.size;
+    textInspectorField('size-label').textContent = `${record.size}px`;
+    textInspectorField('color').value = record.color;
+    textInspectorField('align').value = record.alignment;
+    textInspectorField('bold').checked = record.bold;
+    textInspectorField('x').value = record.x;
+    textInspectorField('y').value = record.y;
+    textInspector.querySelector('[data-inspector-delete]').hidden = record.kind !== 'custom';
+    const margin = 12;
+    const width = 270;
+    const height = textInspector.offsetHeight || 340;
+    textInspector.style.left = `${Math.max(margin, Math.min(window.innerWidth - width - margin, anchorX ?? window.innerWidth / 2 - width / 2))}px`;
+    textInspector.style.top = `${Math.max(margin, Math.min(window.innerHeight - height - margin, anchorY ?? window.innerHeight / 2 - height / 2))}px`;
+  };
+  const selectedAnchor = () => {
+    const layer = [...(phoneSlide?.querySelectorAll('.phone-text-layer') || [])].find(item =>
+      item.dataset.textKey === (selectedText?.kind === 'custom' ? 'custom' : selectedText?.kind)
+      && (selectedText?.kind !== 'custom' || item.dataset.textId === selectedText.id));
+    if (!layer) return null;
+    const rect = layer.getBoundingClientRect();
+    return { x: rect.right + 8, y: rect.top };
+  };
+  const openTextInspector = (kind, id, x, y) => {
+    selectedText = { kind, ...(id ? { id } : {}) };
+    const anchor = selectedAnchor();
+    paintPhone();
+    paintInspector(x ?? anchor?.x, y ?? anchor?.y);
+  };
+  const writeInspectorValue = (property, value) => {
+    const record = inspectorRecord();
+    if (!record) return;
+    if (record.kind === 'custom') {
+      const items = readTextElements(record.card);
+      const item = items.find(candidate => candidate.id === selectedText.id);
+      if (!item) return;
+      item[property] = value;
+      writeTextElements(record.card, items);
+    } else {
+      const prefix = record.kind;
+      if (property === 'text') record.textField.value = String(value).slice(0, 240);
+      else if (property === 'x' || property === 'y') writeNumber(record.card, `${prefix}_${property}`, value);
+      else if (property === 'size') writeNumber(record.card, `${prefix}_size`, value);
+      else if (property === 'color') record.card.querySelector(`[name="${prefix}_color"]`).value = value;
+      else if (property === 'alignment') record.card.querySelector(`[name="${prefix}_alignment"]`).value = value;
+      else if (property === 'bold') record.card.querySelector(`[name="${prefix}_bold"]`).checked = value;
+    }
+    updateSlideSummary(record.card);
+    markDirty(slidesSaveBtn);
+    paintPhone();
+    if (property === 'size') textInspectorField('size-label').textContent = `${value}px`;
+  };
   const buttonActions = el.querySelector('#phone-actions');
   let movingButton = false, movedButton = false;
   buttonActions?.addEventListener('pointerdown', event => {
@@ -1764,7 +1924,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     if (!slideList) return;
     const cards = slidesNow();
     if (!cards.length) {
-      el.querySelector('#phone-slide').innerHTML = '<div class="phone-empty">Add a slide to preview your design.</div>';
+      phoneSlide.innerHTML = '<div class="phone-empty">Add a slide to preview your design.</div>';
       el.querySelector('#phone-dots').innerHTML = '';
       el.querySelector('#preview-step').textContent = '00 / 00';
       paintDesign();
@@ -1780,20 +1940,57 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const source = file ? card.dataset.previewUrl : (hasImage ? bust(`/api/apps/${id}/media/slide-${card.dataset.sourceIndex}`) : '');
     const imageFit = card.querySelector('[name=image_fit]').value;
     const imagePosition = card.querySelector('[name=image_position]').value;
-    const textAlignment = card.querySelector('[name=text_alignment]').value;
     const cardColor = card.querySelector('[name=card_color]').value;
     const cardRadius = Number(card.querySelector('[name=card_radius]').value);
     const cardShadow = card.querySelector('[name=card_shadow]').checked;
-    const phoneSlide = el.querySelector('#phone-slide');
-    phoneSlide.className = `phone-slide ${layout === 'image' ? 'image-only' : ''}`;
-    phoneSlide.style.backgroundColor = cardColor;
-    phoneSlide.style.borderRadius = `${cardRadius}px`;
-    phoneSlide.style.boxShadow = cardShadow ? '0 8px 20px #25204a20' : 'none';
-    phoneSlide.innerHTML = `${hasImage && layout !== 'text' ? `<img class="phone-slide-image fit-${imageFit} position-${imagePosition}" src="${esc(source)}" alt="">` : ''}<div class="phone-copy align-${textAlignment} ${hasImage && layout === 'image' ? 'image-only' : ''}">${layout !== 'image' ? `<h3>${esc(title || 'Your headline')}</h3><p>${esc(description || 'Add a short, welcoming message for your new users.')}</p>` : ''}</div>`;
+    const useCards = designForm ? designField('use_cards').checked : true;
+    const cardWidth = useCards ? readNumber(card, 'card_width', 88, 40, 100) : 100;
+    const cardHeight = useCards ? readNumber(card, 'card_height', 78, 40, 100) : 100;
+    const transition = designForm ? designField('slide_transition').value : 'cards';
+    phoneSlide.style.width = `${cardWidth}%`;
+    phoneSlide.style.height = `${cardHeight}%`;
+    phoneSlide.style.backgroundColor = useCards ? cardColor : 'transparent';
+    phoneSlide.style.borderRadius = useCards ? `${cardRadius}px` : '0px';
+    phoneSlide.style.boxShadow = useCards && cardShadow ? '0 8px 20px #25204a20' : 'none';
+    phone.classList.toggle('no-cards', !useCards);
+    const textLayer = (kind, text, fallback, size, color, x, y, alignment, bold) => {
+      const value = text || fallback;
+      const active = selectedText?.kind === kind;
+      return `<div class="phone-text-layer ${active ? 'selected' : ''}" role="button" tabindex="0" aria-label="Edit ${kind === 'title' ? 'heading' : kind === 'description' ? 'description' : 'text layer'}" data-text-key="${kind}" style="left:${clamp(x, 4, 96)}%;top:${clamp(y, 4, 96)}%;font-size:${clamp(size, 10, 48)}px;color:${esc(color)};text-align:${alignment};font-weight:${bold ? 750 : 450}">${esc(value)}</div>`;
+    };
+    const extras = readTextElements(card);
+    const textMarkup = layout !== 'image'
+      ? textLayer('title', title, 'Tap to add a heading', readNumber(card, 'title_size', 25, 10, 48), card.querySelector('[name=title_color]').value, readNumber(card, 'title_x', 50, 4, 96), readNumber(card, 'title_y', layout === 'text' ? 38 : 60, 4, 96), card.querySelector('[name=title_alignment]').value, readBool(card, 'title_bold', true))
+        + textLayer('description', description, 'Tap to add a description', readNumber(card, 'description_size', 15, 10, 48), card.querySelector('[name=description_color]').value, readNumber(card, 'description_x', 50, 4, 96), readNumber(card, 'description_y', layout === 'text' ? 65 : 83, 4, 96), card.querySelector('[name=description_alignment]').value, readBool(card, 'description_bold'))
+      : '';
+    const extraMarkup = extras.map(item => `<div class="phone-text-layer custom ${selectedText?.kind === 'custom' && selectedText.id === item.id ? 'selected' : ''}" role="button" tabindex="0" aria-label="Edit added text" data-text-key="custom" data-text-id="${esc(item.id)}" style="left:${item.x}%;top:${item.y}%;font-size:${item.size}px;color:${esc(item.color)};text-align:${item.alignment};font-weight:${item.bold ? 750 : 450}">${esc(item.text)}</div>`).join('');
+    const imageMarkup = hasImage && layout !== 'text' ? `<img class="phone-slide-image ${layout === 'image' ? 'image-only' : 'mixed'} fit-${imageFit} position-${imagePosition}" src="${esc(source)}" alt="">` : '';
+    phoneSlide.innerHTML = `${imageMarkup}${textMarkup}${extraMarkup}`;
+    const transitionClass = `transition-${transition}`;
+    if (previewIndex !== lastAnimatedSlide || transition !== lastAnimatedTransition) {
+      phoneSlide.classList.remove('transition-fade', 'transition-slide', 'transition-zoom', 'transition-flip', 'transition-cards', 'transition-rotate', 'transition-rise');
+      void phoneSlide.offsetWidth;
+      phoneSlide.classList.add(transitionClass);
+      lastAnimatedSlide = previewIndex;
+      lastAnimatedTransition = transition;
+    }
     el.querySelector('#phone-dots').innerHTML = cards.map((_, i) => `<i class="${i === previewIndex ? 'active' : ''}"></i>`).join('');
     el.querySelector('#preview-step').textContent = `${String(previewIndex + 1).padStart(2, '0')} / ${String(cards.length).padStart(2, '0')}`;
     el.querySelector('#preview-caption').textContent = title || `Slide ${previewIndex + 1}`;
+    el.querySelector('#slide-count').textContent = `${cards.length} / 5`;
+    cards.forEach((slide, index) => {
+      slide.classList.toggle('active', index === previewIndex);
+      slide.querySelector('[data-select-slide]').setAttribute('aria-current', index === previewIndex ? 'true' : 'false');
+      updateSlideSummary(slide);
+    });
     paintDesign();
+    if (selectedText && !inspectorRecord()) {
+      selectedText = null;
+      textInspector.hidden = true;
+    } else if (selectedText && !textInspector.hidden && !textInspector.contains(document.activeElement)) {
+      const anchor = selectedAnchor();
+      paintInspector(anchor?.x, anchor?.y);
+    }
   };
 
   const renumberSlides = () => {
@@ -1801,12 +1998,18 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       card.querySelector('.slide-number').textContent = `SLIDE ${String(index + 1).padStart(2, '0')}`;
       card.querySelector('[data-move=up]').disabled = index === 0;
       card.querySelector('[data-move=down]').disabled = index === slidesNow().length - 1;
+      card.querySelector('[data-select-slide]').setAttribute('aria-current', index === previewIndex ? 'true' : 'false');
     });
+    const addSlide = el.querySelector('#add-slide');
+    if (addSlide) addSlide.disabled = slidesNow().length >= 5;
     paintPhone();
   };
 
   slideList?.addEventListener('input', event => {
     if (event.target.name === 'card_radius') event.target.closest('.field').querySelector('[data-radius-label]').textContent = `${event.target.value}px`;
+    if (event.target.name === 'card_width') event.target.closest('.field').querySelector('[data-card-width-label]').textContent = `${event.target.value}%`;
+    if (event.target.name === 'card_height') event.target.closest('.field').querySelector('[data-card-height-label]').textContent = `${event.target.value}%`;
+    if (event.target.name === 'title') updateSlideSummary(event.target.closest('.slide-editor'));
     paintPhone();
     markDirty(slidesSaveBtn);
   });
@@ -1824,7 +2027,13 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   slideList?.addEventListener('click', async event => {
     const card = event.target.closest('.slide-editor');
     if (!card) return;
-    if (event.target.closest('[data-remove]')) {
+    if (event.target.closest('[data-select-slide]')) {
+      previewIndex = slidesNow().indexOf(card);
+      selectedText = null;
+      textInspector.hidden = true;
+      paintPhone();
+      return;
+    } else if (event.target.closest('[data-remove]')) {
       const ok = await confirmDialog({
         title: 'Remove this slide?',
         message: 'This slide and its copy will be removed from your onboarding flow.',
@@ -1833,6 +2042,9 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       });
       if (!ok) return;
       card.remove();
+      previewIndex = Math.min(previewIndex, slidesNow().length - 1);
+      selectedText = null;
+      textInspector.hidden = true;
       markDirty(slidesSaveBtn);
     } else if (event.target.closest('[data-move=up]') && card.previousElementSibling) {
       slideList.insertBefore(card, card.previousElementSibling);
@@ -1859,8 +2071,135 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   el.querySelector('#add-slide')?.addEventListener('click', () => {
     if (slidesNow().length >= 5) return;
     slideList.insertAdjacentHTML('beforeend', slideMarkup({}, slidesNow().length));
+    previewIndex = slidesNow().length - 1;
+    selectedText = null;
+    textInspector.hidden = true;
+    markDirty(slidesSaveBtn);
     renumberSlides();
   });
+  el.querySelector('#add-preview-text')?.addEventListener('click', () => {
+    const card = slidesNow()[previewIndex];
+    if (!card) return;
+    const items = readTextElements(card);
+    if (items.length >= 8) {
+      const fb = el.querySelector('#slides-error');
+      fb.className = 'form-feedback err';
+      fb.textContent = 'A slide can have up to eight added text layers.';
+      return;
+    }
+    const id = `text-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const hasArtwork = card.querySelector('[name="layout"]').value !== 'text';
+    items.push({ id, text: 'Your text', x: 50, y: hasArtwork ? 30 : 88, size: 20, color: hasArtwork ? '#FFFFFF' : '#5B4DFF', alignment: 'center', bold: true });
+    writeTextElements(card, items);
+    selectedText = { kind: 'custom', id };
+    paintPhone();
+    paintInspector(window.innerWidth / 2 - 135, window.innerHeight / 2 - 170);
+    markDirty(slidesSaveBtn);
+  });
+  const closeInspector = () => { selectedText = null; textInspector.hidden = true; paintPhone(); };
+  textInspector?.querySelector('[data-inspector-close]')?.addEventListener('click', closeInspector);
+  el.addEventListener('pointerdown', event => {
+    if (!selectedText || textInspector?.hidden || textInspector.contains(event.target)) return;
+    if (event.target.closest('.phone-text-layer')) return;
+    closeInspector();
+  }, true);
+  textInspector?.querySelector('[data-inspector-delete]')?.addEventListener('click', () => {
+    const record = inspectorRecord();
+    if (!record || record.kind !== 'custom') return;
+    writeTextElements(record.card, readTextElements(record.card).filter(item => item.id !== selectedText.id));
+    selectedText = null;
+    textInspector.hidden = true;
+    paintPhone();
+    markDirty(slidesSaveBtn);
+  });
+  textInspector?.addEventListener('input', event => {
+    if (event.target.matches('[data-inspector-text]')) writeInspectorValue('text', event.target.value);
+    else if (event.target.matches('[data-inspector-size]')) writeInspectorValue('size', Number(event.target.value));
+    else if (event.target.matches('[data-inspector-x]')) writeInspectorValue('x', Number(event.target.value));
+    else if (event.target.matches('[data-inspector-y]')) writeInspectorValue('y', Number(event.target.value));
+  });
+  textInspector?.addEventListener('change', event => {
+    if (event.target.matches('[data-inspector-color]')) writeInspectorValue('color', event.target.value);
+    else if (event.target.matches('[data-inspector-align]')) writeInspectorValue('alignment', event.target.value);
+    else if (event.target.matches('[data-inspector-bold]')) writeInspectorValue('bold', event.target.checked);
+  });
+  phoneSlide?.addEventListener('pointerdown', event => {
+    const layer = event.target.closest('.phone-text-layer');
+    if (!layer) return;
+    const bounds = layer.getBoundingClientRect();
+    movingText = {
+      layer,
+      x: event.clientX,
+      y: event.clientY,
+      offsetX: event.clientX - (bounds.left + bounds.width / 2),
+      offsetY: event.clientY - (bounds.top + bounds.height / 2),
+      moved: false,
+    };
+    phoneSlide.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  phoneSlide?.addEventListener('pointermove', event => {
+    if (!movingText) return;
+    const dx = event.clientX - movingText.x, dy = event.clientY - movingText.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) movingText.moved = true;
+    if (!movingText.moved) return;
+    const rect = phoneSlide.getBoundingClientRect();
+    const centerX = event.clientX - movingText.offsetX;
+    const centerY = event.clientY - movingText.offsetY;
+    const x = clamp((centerX - rect.left) / rect.width * 100, 4, 96);
+    const y = clamp((centerY - rect.top) / rect.height * 100, 4, 96);
+    movingText.layer.style.left = `${x}%`;
+    movingText.layer.style.top = `${y}%`;
+    const kind = movingText.layer.dataset.textKey;
+    const id = movingText.layer.dataset.textId;
+    const card = slidesNow()[previewIndex];
+    if (kind === 'custom') {
+      const items = readTextElements(card);
+      const item = items.find(candidate => candidate.id === id);
+      if (item) { item.x = Math.round(x); item.y = Math.round(y); writeTextElements(card, items); }
+    } else {
+      writeNumber(card, `${kind}_x`, Math.round(x));
+      writeNumber(card, `${kind}_y`, Math.round(y));
+    }
+  });
+  const finishTextDrag = event => {
+    if (!movingText) return;
+    const { layer, moved } = movingText;
+    movingText = null;
+    if (moved) {
+      selectedText = { kind: layer.dataset.textKey, ...(layer.dataset.textId ? { id: layer.dataset.textId } : {}) };
+      paintPhone();
+      markDirty(slidesSaveBtn);
+    } else {
+      openTextInspector(layer.dataset.textKey, layer.dataset.textId, event.clientX + 10, event.clientY + 10);
+    }
+  };
+  phoneSlide?.addEventListener('pointerup', finishTextDrag);
+  phoneSlide?.addEventListener('pointercancel', () => { movingText = null; });
+  phoneSlide?.addEventListener('keydown', event => {
+    const layer = event.target.closest('.phone-text-layer');
+    if (layer && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      openTextInspector(layer.dataset.textKey, layer.dataset.textId, event.clientX || undefined, event.clientY || undefined);
+    }
+  });
+  el.querySelector('#expand-preview')?.addEventListener('click', event => {
+    const panel = el.querySelector('#preview-panel');
+    const expanded = panel.classList.toggle('expanded');
+    event.currentTarget.setAttribute('aria-expanded', String(expanded));
+    event.currentTarget.textContent = expanded ? '× Close preview' : '⛶ Full screen';
+  });
+  el.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      const panel = el.querySelector('#preview-panel');
+      if (panel?.classList.contains('expanded')) {
+        panel.classList.remove('expanded');
+        const expand = el.querySelector('#expand-preview');
+        expand.setAttribute('aria-expanded', 'false');
+        expand.textContent = '⛶ Full screen';
+      }
+    }
+  }, { once: true });
   el.querySelector('#preview-prev')?.addEventListener('click', () => { previewIndex = (previewIndex + slidesNow().length - 1) % Math.max(slidesNow().length, 1); paintPhone(); });
   const nextPreview = () => { previewIndex = (previewIndex + 1) % Math.max(slidesNow().length, 1); paintPhone(); };
   el.querySelector('#preview-forward')?.addEventListener('click', nextPreview);
@@ -1916,6 +2255,21 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           card_color: card.querySelector('[name=card_color]').value,
           card_radius: Number(card.querySelector('[name=card_radius]').value),
           card_shadow: card.querySelector('[name=card_shadow]').checked,
+          card_width: readNumber(card, 'card_width', 88, 40, 100),
+          card_height: readNumber(card, 'card_height', 78, 40, 100),
+          title_size: readNumber(card, 'title_size', 25, 10, 48),
+          title_color: card.querySelector('[name=title_color]').value,
+          title_x: readNumber(card, 'title_x', 50, 4, 96),
+          title_y: readNumber(card, 'title_y', layout === 'text' ? 38 : 60, 4, 96),
+          title_alignment: card.querySelector('[name=title_alignment]').value,
+          title_bold: readBool(card, 'title_bold', true),
+          description_size: readNumber(card, 'description_size', 15, 10, 48),
+          description_color: card.querySelector('[name=description_color]').value,
+          description_x: readNumber(card, 'description_x', 50, 4, 96),
+          description_y: readNumber(card, 'description_y', layout === 'text' ? 65 : 83, 4, 96),
+          description_alignment: card.querySelector('[name=description_alignment]').value,
+          description_bold: readBool(card, 'description_bold'),
+          text_elements: readTextElements(card),
         });
       }
       const onboardingSettings = designForm ? designNow() : (a.config_json?.onboarding_settings || {});
@@ -1938,7 +2292,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       setBtnLoading(btn, false);
     }
   });
-  if (tab === 'Onboarding') { renumberSlides(); paintCardMode(); }
+  if (tab === 'Onboarding') renumberSlides();
 
   // Notifications & Offline tabs
   el.querySelector('#firebase-form')?.addEventListener('submit', async e => {
@@ -2056,7 +2410,48 @@ function renderAppTab(tab, a, switchTab = () => {}) {
 function slideMarkup(s = {}, i = 0) {
   const hasImage = s.image === true;
   const cardColor = /^#[0-9a-f]{6}$/i.test(s.card_color || '') ? s.card_color : '#FFFFFF';
-  return `<article class="slide-editor" draggable="true" data-source-index="${i}" data-image-enabled="${hasImage}"><div class="slide-top"><span class="slide-number">SLIDE ${String(i + 1).padStart(2, '0')}</span><span class="drag-hint">DRAG TO REORDER</span></div><div class="slide-fields"><div class="field"><label>Headline</label><input name="title" value="${esc(s.title || '')}" maxlength="80" placeholder="A short, welcoming headline"></div><div class="field"><label>Supporting text</label><textarea name="description" rows="3" maxlength="240" placeholder="Tell people what makes your app special">${esc(s.description || '')}</textarea></div><div class="field"><label>Slide composition</label><select name="layout"><option value="mixed" ${s.layout === 'mixed' || (!s.layout && hasImage) ? 'selected' : ''}>Image + text</option><option value="image" ${s.layout === 'image' ? 'selected' : ''}>Image only</option><option value="text" ${s.layout === 'text' || (!s.layout && !hasImage) ? 'selected' : ''}>Text only</option></select></div><div class="field"><label>Text alignment</label><select name="text_alignment"><option value="left" ${s.text_alignment === 'left' ? 'selected' : ''}>Left aligned</option><option value="center" ${!s.text_alignment || s.text_alignment === 'center' ? 'selected' : ''}>Centered</option><option value="right" ${s.text_alignment === 'right' ? 'selected' : ''}>Right aligned</option></select></div><label class="slide-image-picker"><input type="file" name="image" accept="image/png,image/jpeg,image/webp"><span>＋</span><span><b>${hasImage ? 'Replace slide image' : 'Add a slide image'}</b><small>Optional · PNG, JPG or WebP</small></span></label><div class="field"><label>Image fit</label><select name="image_fit"><option value="cover" ${!s.image_fit || s.image_fit === 'cover' ? 'selected' : ''}>Fill frame · crop edges</option><option value="contain" ${s.image_fit === 'contain' ? 'selected' : ''}>Fit whole image</option><option value="fill" ${s.image_fit === 'fill' ? 'selected' : ''}>Stretch to frame</option></select></div><div class="field"><label>Image focus</label><select name="image_position"><option value="top" ${s.image_position === 'top' ? 'selected' : ''}>Top</option><option value="center" ${!s.image_position || s.image_position === 'center' ? 'selected' : ''}>Center</option><option value="bottom" ${s.image_position === 'bottom' ? 'selected' : ''}>Bottom</option></select></div><div class="field"><label>Card background</label><div class="color-setting"><input name="card_color" type="color" value="${cardColor}"><span>Slide card color</span></div></div><div class="field"><label>Card corner radius · <span data-radius-label>${Number(s.card_radius ?? 28)}px</span></label><input name="card_radius" type="range" min="0" max="40" value="${Number(s.card_radius ?? 28)}"></div><label class="skip-setting"><input name="card_shadow" type="checkbox" ${s.card_shadow === false ? '' : 'checked'}><span><b>Soft card shadow</b><small>Lift this slide off the canvas.</small></span></label></div><div class="slide-tools"><button type="button" class="secondary" data-move="up" aria-label="Move slide up">↑</button><button type="button" class="secondary" data-move="down" aria-label="Move slide down">↓</button><button type="button" class="danger" data-remove>Remove slide</button></div></article>`;
+  const layout = ['image', 'mixed', 'text'].includes(s.layout) ? s.layout : (hasImage ? 'mixed' : 'text');
+  const titleColor = /^#[0-9a-f]{6}$/i.test(s.title_color || '') ? s.title_color : '#232237';
+  const descriptionColor = /^#[0-9a-f]{6}$/i.test(s.description_color || '') ? s.description_color : '#77778B';
+  const textAlignment = ['left', 'center', 'right'].includes(s.text_alignment) ? s.text_alignment : 'center';
+  const titleAlignment = ['left', 'center', 'right'].includes(s.title_alignment) ? s.title_alignment : textAlignment;
+  const descriptionAlignment = ['left', 'center', 'right'].includes(s.description_alignment) ? s.description_alignment : textAlignment;
+  const elements = Array.isArray(s.text_elements) ? s.text_elements.slice(0, 8).map((item, index) => ({
+    id: typeof item?.id === 'string' && item.id ? item.id : `custom-${index + 1}`,
+    text: String(item?.text || '').slice(0, 240),
+    x: Math.max(4, Math.min(96, Number(item?.x ?? 50))),
+    y: Math.max(4, Math.min(96, Number(item?.y ?? 50))),
+    size: Math.max(10, Math.min(48, Number(item?.size ?? 20))),
+    color: /^#[0-9a-f]{6}$/i.test(item?.color || '') ? item.color : '#5B4DFF',
+    alignment: ['left', 'center', 'right'].includes(item?.alignment) ? item.alignment : 'center',
+    bold: item?.bold === true,
+  })).filter(item => item.text.trim()) : [];
+  const hidden = (name, value) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
+  return `<article class="slide-editor" draggable="true" data-source-index="${i}" data-image-enabled="${hasImage}">
+    <div class="slide-top">
+      <button type="button" class="slide-select" data-select-slide aria-current="false"><span class="slide-number">SLIDE ${String(i + 1).padStart(2, '0')}</span><strong data-slide-title>${esc(s.title || 'Untitled slide')}</strong><small>Tap to edit this slide</small></button>
+      <div class="slide-tools"><button type="button" class="secondary" data-move="up" aria-label="Move slide up">↑</button><button type="button" class="secondary" data-move="down" aria-label="Move slide down">↓</button><button type="button" class="danger" data-remove aria-label="Remove slide">×</button></div>
+    </div>
+    <details class="slide-options"><summary>Slide content, image & card settings</summary><div class="slide-fields">
+      <div class="field"><label>Headline</label><input name="title" value="${esc(s.title || '')}" maxlength="80" placeholder="A short, welcoming headline"></div>
+      <div class="field"><label>Supporting text</label><textarea name="description" rows="3" maxlength="240" placeholder="Tell people what makes your app special">${esc(s.description || '')}</textarea></div>
+      <div class="field"><label>Slide composition</label><select name="layout"><option value="mixed" ${layout === 'mixed' ? 'selected' : ''}>Image + text</option><option value="image" ${layout === 'image' ? 'selected' : ''}>Image only</option><option value="text" ${layout === 'text' ? 'selected' : ''}>Text only</option></select></div>
+      <div class="field"><label>Default text alignment</label><select name="text_alignment"><option value="left" ${textAlignment === 'left' ? 'selected' : ''}>Left aligned</option><option value="center" ${textAlignment === 'center' ? 'selected' : ''}>Centered</option><option value="right" ${textAlignment === 'right' ? 'selected' : ''}>Right aligned</option></select></div>
+      <label class="slide-image-picker"><input type="file" name="image" accept="image/png,image/jpeg,image/webp"><span>＋</span><span><b>${hasImage ? 'Replace slide image' : 'Add a slide image'}</b><small>Optional · PNG, JPG or WebP</small></span></label>
+      <div class="field"><label>Image fit</label><select name="image_fit"><option value="cover" ${!s.image_fit || s.image_fit === 'cover' ? 'selected' : ''}>Fill frame · crop edges</option><option value="contain" ${s.image_fit === 'contain' ? 'selected' : ''}>Fit whole image</option><option value="fill" ${s.image_fit === 'fill' ? 'selected' : ''}>Stretch to frame</option></select></div>
+      <div class="field"><label>Image focus</label><select name="image_position"><option value="top" ${s.image_position === 'top' ? 'selected' : ''}>Top</option><option value="center" ${!s.image_position || s.image_position === 'center' ? 'selected' : ''}>Center</option><option value="bottom" ${s.image_position === 'bottom' ? 'selected' : ''}>Bottom</option></select></div>
+      <div class="field"><label>Card background</label><div class="color-setting"><input name="card_color" type="color" value="${cardColor}"><span>Slide card color</span></div></div>
+      <div class="field"><label>Card corner radius · <span data-radius-label>${Number(s.card_radius ?? 24)}px</span></label><input name="card_radius" type="range" min="0" max="40" value="${Number(s.card_radius ?? 24)}"></div>
+      <div class="field"><label>Card width · <span data-card-width-label>${Number(s.card_width ?? 88)}%</span></label><input name="card_width" type="range" min="40" max="100" value="${Number(s.card_width ?? 88)}"></div>
+      <div class="field"><label>Card height · <span data-card-height-label>${Number(s.card_height ?? 78)}%</span></label><input name="card_height" type="range" min="40" max="100" value="${Number(s.card_height ?? 78)}"></div>
+      <label class="skip-setting"><input name="card_shadow" type="checkbox" ${s.card_shadow === false ? '' : 'checked'}><span><b>Soft card shadow</b><small>Lift this slide off the canvas.</small></span></label>
+    </div></details>
+    ${hidden('title_size', Math.max(10, Math.min(48, Number(s.title_size ?? 25))))}${hidden('title_color', titleColor)}${hidden('title_x', Math.max(4, Math.min(96, Number(s.title_x ?? 50))))}${hidden('title_y', Math.max(4, Math.min(96, Number(s.title_y ?? (layout === 'text' ? 38 : 60)))))}
+    ${hidden('title_alignment', titleAlignment)}<input type="checkbox" name="title_bold" ${s.title_bold === false ? '' : 'checked'} hidden>
+    ${hidden('description_size', Math.max(10, Math.min(48, Number(s.description_size ?? 15))))}${hidden('description_color', descriptionColor)}${hidden('description_x', Math.max(4, Math.min(96, Number(s.description_x ?? 50))))}${hidden('description_y', Math.max(4, Math.min(96, Number(s.description_y ?? (layout === 'text' ? 65 : 83)))))}
+    ${hidden('description_alignment', descriptionAlignment)}<input type="checkbox" name="description_bold" ${s.description_bold === true ? 'checked' : ''} hidden>
+    ${hidden('text_elements', JSON.stringify(elements))}
+  </article>`;
 }
 
 // ── Product Tour (Auth-aware!) ──────────────────────────────────────────────
