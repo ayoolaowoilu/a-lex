@@ -16,9 +16,14 @@ function applyTheme(preference, persist = false) {
   if (persist) localStorage.setItem(THEME_STORAGE_KEY, themePreference);
 }
 applyTheme(themePreference);
-systemThemeQuery.addEventListener('change', () => {
-  if (themePreference === 'system') applyTheme('system');
-});
+const syncSystemTheme = () => {
+  if (themePreference !== 'system') return;
+  applyTheme('system');
+  const note = document.querySelector('#theme-preference-note');
+  if (note) note.textContent = `Saved on this device · System preference (${systemThemeQuery.matches ? 'dark' : 'light'} right now)`;
+};
+if (systemThemeQuery.addEventListener) systemThemeQuery.addEventListener('change', syncSystemTheme);
+else systemThemeQuery.addListener(syncSystemTheme);
 
 // ── Tactile feedback & helpers ──────────────────────────────────────────────
 let hasUserGesture = false;
@@ -305,6 +310,12 @@ document.addEventListener('keydown', event => {
       event.preventDefault();
       openQuickSearch();
     }
+  } else if (event.key === '/' && location.pathname === '/docs' && !event.target.closest('input, textarea, [contenteditable="true"]')) {
+    const docsSearch = document.querySelector('#docs-search-input');
+    if (docsSearch) {
+      event.preventDefault();
+      docsSearch.focus();
+    }
   } else if (event.key === 'Escape') {
     const topModal = [...document.querySelectorAll('.modal-backdrop')].pop();
     if (topModal) topModal.remove();
@@ -398,6 +409,7 @@ const docsSections = [
         <tr><td>Android SDK platform</td><td>35</td><td>Android API definitions used to compile the app (<code>compileSdk</code>).</td></tr>
         <tr><td>Android build-tools</td><td>35.0.0</td><td>Android packaging/signing utilities, including AAPT2, D8, zipalign, and apksigner.</td></tr>
         <tr><td>Platform-tools</td><td>Current installed package</td><td>Android platform utilities; installed alongside the required SDK platform and build-tools.</td></tr>
+        <tr><td>Android command-line tools</td><td>Latest official repository package</td><td>Installs SDK components and requests license acceptance. A-LEX prefers <code>android sdk install</code>; it can fall back to <code>sdkmanager</code> when the new Android CLI is unavailable.</td></tr>
         <tr><td>Android Gradle Plugin</td><td>8.7.3</td><td>Connects Android project configuration and packaging tasks to Gradle.</td></tr>
         <tr><td>Kotlin Android plugin</td><td>2.0.21</td><td>Compiles the generated Kotlin Android code.</td></tr>
       </tbody></table></div>
@@ -536,6 +548,8 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
       <p>Use <code>--output "release/my-app.apk"</code> or <code>--output "release/my-app.ipa"</code> to choose a destination. The parent directory is created if needed, but the file must not already exist. Generated projects, logs, SDK caches, and signing keys remain local to the build computer.</p>`,
   },
 ];
+const docsSearchText = section =>
+  `${section.title} ${section.category} ${section.summary} ${section.keywords} ${section.content.replace(/<[^>]*>/g, ' ')}`.toLowerCase();
 
 // ── Quick Search (⌘K) ───────────────────────────────────────────────────────
 async function openQuickSearch() {
@@ -592,7 +606,7 @@ async function openQuickSearch() {
       icon: icons.book,
       label: section.title,
       meta: `${section.category} · ${section.summary}`,
-      keywords: `${section.title} ${section.category} ${section.summary} ${section.keywords}`,
+      keywords: `${section.title} ${section.category} ${section.summary} ${section.keywords} ${section.content.replace(/<[^>]*>/g, ' ')}`,
       searchOnly: true,
       action: () => navigate(`/docs?section=${encodeURIComponent(section.id)}`),
     })),
@@ -2133,7 +2147,7 @@ async function docs() {
   const searchMatches = () => {
     const query = search.value.trim().toLowerCase();
     const matches = query
-      ? docsSections.filter(section => `${section.title} ${section.category} ${section.summary} ${section.keywords}`.toLowerCase().includes(query))
+      ? docsSections.filter(section => docsSearchText(section).includes(query))
       : [];
     results.hidden = !query;
     results.innerHTML = query

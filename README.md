@@ -322,6 +322,7 @@ the APK or IPA path in a highlighted completion message.
 | Android SDK platform | API 35 | Compile-time Android APIs (`compileSdk`). |
 | Android SDK build-tools | 35.0.0 | Packages and signs the APK with tools such as AAPT2, D8, zipalign, and apksigner. |
 | Android platform-tools | Installed package | Android platform utilities installed with the required SDK components. |
+| Android command-line tools | Latest official repository package | Installs SDK components and requests license acceptance; A-LEX prefers `android sdk install` and falls back to `sdkmanager` if the new Android CLI is unavailable. |
 | Android Gradle Plugin | 8.7.3 | Adds Android project and packaging tasks to Gradle. |
 | Kotlin Android plugin | 2.0.21 | Compiles generated Kotlin sources. |
 
