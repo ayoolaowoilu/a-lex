@@ -24,7 +24,13 @@ pub(super) async fn copy_customization_media(
         "site-logo" => ("site-logo.png", "/splash/image_source"),
         "site-hero" => ("site-hero.png", "/splash/image_source"),
         "upload" => ("splash.png", "/splash/image"),
-        _ => anyhow::bail!("unknown splash image source"),
+        _ => {
+            return Err(crate::offline_utils::SettingsValidationError::new(
+                "/splash/image_source",
+                "choose upload, site-logo, or site-hero as the splash image source",
+            )
+            .into());
+        }
     };
     if splash_enabled {
         copy_stored_image(

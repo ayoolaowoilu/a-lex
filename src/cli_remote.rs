@@ -505,20 +505,19 @@ fn remote_settings_error(
 }
 
 async fn open_settings_error(app_id: &str, error: anyhow::Error) -> anyhow::Result<()> {
-    let path = error
-        .downcast_ref::<RemoteSettingsError>()
-        .map(|error| error.path.as_str())
-        .or_else(|| {
-            error
-                .downcast_ref::<SettingsValidationError>()
-                .map(|error| error.path.as_str())
-        });
-    if let Some(path) = path {
+    let remote_error = error.downcast_ref::<RemoteSettingsError>();
+    let validation_error = error.downcast_ref::<SettingsValidationError>();
+    let path = remote_error
+        .map(|settings_error| settings_error.path.as_str())
+        .or_else(|| validation_error.map(|settings_error| settings_error.path.as_str()));
+    let message = remote_error
+        .map(|settings_error| settings_error.message.clone())
+        .or_else(|| validation_error.map(|settings_error| settings_error.to_string()));
+    if let (Some(path), Some(message)) = (path, message) {
         terminal::warning(format!(
-            "{}. Opening the matching app settings in your browser; sign in if prompted and press Ctrl+C when finished.",
-            error
+            "Settings error at {path}: {message}. Opening the matching app settings in your browser; sign in if prompted and press Ctrl+C when finished."
         ));
-        crate::local_web::open_settings_page(app_id, path).await?;
+        crate::local_web::open_settings_page(app_id, path, &message).await?;
     }
     Err(error)
 }

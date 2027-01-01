@@ -142,6 +142,12 @@ function highlightSettingsPath(path) {
   const clear = () => {
     highlight.classList.remove('setting-error-highlight');
     field.removeAttribute('aria-invalid');
+    const url = new URL(location.href);
+    if (url.searchParams.get('field') === path) {
+      url.searchParams.delete('field');
+      url.searchParams.delete('settingsError');
+      history.replaceState(null, '', url.pathname + url.search);
+    }
   };
   field.addEventListener('input', clear, { once: true });
   field.addEventListener('change', clear, { once: true });
@@ -173,7 +179,10 @@ function showSettingsNotification(error, appId, fallbackTab) {
     } else {
       const url = new URL(`/app/${encodeURIComponent(appId)}`, location.origin);
       url.searchParams.set('tab', target.tab);
-      if (error.settingsPath) url.searchParams.set('field', error.settingsPath);
+      if (error.settingsPath) {
+        url.searchParams.set('field', error.settingsPath);
+        url.searchParams.set('settingsError', error.message || 'Review the highlighted setting.');
+      }
       await navigate(url.pathname + url.search);
       showSettingsNotification(error, appId, target.tab);
     }
@@ -885,6 +894,7 @@ async function appPage(id) {
     const requested = new URLSearchParams(location.search).get('tab');
     const initial = tabs.includes(requested) ? requested : 'Overview';
     const requestedField = new URLSearchParams(location.search).get('field');
+    const requestedError = new URLSearchParams(location.search).get('settingsError');
     const prog = appProgress(a);
 
     clearDirty();
@@ -913,6 +923,7 @@ async function appPage(id) {
       const url = new URL(location.href);
       url.searchParams.set('tab', nextTab);
       url.searchParams.delete('field');
+      url.searchParams.delete('settingsError');
       history.replaceState(null, '', url.pathname + url.search);
       renderAppTab(nextTab, a, switchTab);
     };
@@ -926,7 +937,7 @@ async function appPage(id) {
     renderAppTab(initial, a, switchTab);
     if (requestedField) requestAnimationFrame(() => {
       showSettingsNotification({
-        message: 'Review the highlighted setting and correct its value.',
+        message: requestedError || 'Review the highlighted setting and correct its value.',
         settingsPath: requestedField,
       }, a.id, initial);
     });

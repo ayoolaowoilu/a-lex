@@ -308,7 +308,10 @@ verified before building. Android produces a signed APK in the current
 directory; generated project files and signing keys stay on that computer.
 On the first Android build, A-LEX downloads JDK 17, Gradle 8.9, Android SDK
 platform 35, and build-tools 35.0.0 when needed. Review and accept the SDK
-license prompt in the terminal.
+license prompt in the terminal. When a settings validation error occurs,
+the CLI opens the matching app settings field in the local dashboard; sign in
+if asked and press Ctrl+C in the CLI when finished. On success, the CLI prints
+the APK or IPA path in a highlighted completion message.
 
 iOS generates an Xcode project under `.alex/projects/`. On Windows or Linux,
 the command creates the project for you to open/build on a Mac. To build a

@@ -34,8 +34,12 @@ pub(super) async fn open_docs() -> anyhow::Result<()> {
     open_web_at("/docs", None).await
 }
 
-pub(super) async fn open_settings_page(app_id: &str, path: &str) -> anyhow::Result<()> {
-    let target = settings_page_target(app_id, path)?;
+pub(super) async fn open_settings_page(
+    app_id: &str,
+    path: &str,
+    message: &str,
+) -> anyhow::Result<()> {
+    let target = settings_page_target(app_id, path, message)?;
     open_web_at(&target, Some(crate::cli_remote::api_origin()?)).await
 }
 
@@ -74,7 +78,7 @@ async fn open_web_at(path: &str, origin: Option<Url>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn settings_page_target(app_id: &str, path: &str) -> anyhow::Result<String> {
+fn settings_page_target(app_id: &str, path: &str, message: &str) -> anyhow::Result<String> {
     if app_id.is_empty()
         || app_id.len() > 64
         || !app_id
@@ -158,7 +162,8 @@ fn settings_page_target(app_id: &str, path: &str) -> anyhow::Result<String> {
     target
         .query_pairs_mut()
         .append_pair("tab", tab)
-        .append_pair("field", path);
+        .append_pair("field", path)
+        .append_pair("settingsError", message);
     Ok(format!(
         "{}?{}",
         target.path(),
@@ -314,11 +319,18 @@ mod tests {
     #[test]
     fn settings_page_target_selects_the_matching_app_tab_and_field() {
         assert_eq!(
-            settings_page_target("app-123", "/offline/repository").unwrap(),
-            "/app/app-123?tab=Offline&field=%2Foffline%2Frepository"
+            settings_page_target(
+                "app-123",
+                "/offline/repository",
+                "enter a GitHub repository URL",
+            )
+            .unwrap(),
+            "/app/app-123?tab=Offline&field=%2Foffline%2Frepository&settingsError=enter+a+GitHub+repository+URL"
         );
-        assert!(settings_page_target("app-123", "/offline/../repository").is_err());
-        assert!(settings_page_target("../app", "/offline/repository").is_err());
+        assert!(
+            settings_page_target("app-123", "/offline/../repository", "invalid value").is_err()
+        );
+        assert!(settings_page_target("../app", "/offline/repository", "invalid value").is_err());
     }
 
     #[test]
