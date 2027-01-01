@@ -169,6 +169,8 @@ function randomHex(len) {
 }
 
 export const handlers = [
+  http.get('/api/health', () => HttpResponse.json({ status: 'ok' })),
+
   http.post('/api/register', async ({ request }) => {
     await delay(150);
     const body = await request.json().catch(() => ({}));

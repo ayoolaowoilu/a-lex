@@ -107,6 +107,35 @@ const api = async (path, options = {}) => {
   return data;
 };
 
+async function waitForApiReady() {
+  const deadline = Date.now() + 120_000;
+  let pause = 1000;
+  while (Date.now() < deadline) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    let response = null;
+    try {
+      response = await fetch('/api/health', {
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (!(error instanceof TypeError) && error?.name !== 'AbortError') throw error;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+    if (response?.ok) return;
+    if (response && response.status < 500 && response.status !== 429) {
+      throw new Error(`A-LEX health check failed (${response.status}).`);
+    }
+    if (Date.now() + pause >= deadline) break;
+    await new Promise(resolve => window.setTimeout(resolve, pause));
+    pause = Math.min(pause * 2, 5000);
+  }
+  throw new Error('Could not connect to A-LEX. Check your internet connection and try again.');
+}
+
 const post = (path, body = {}) => api(path, { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) });
 
 function settingsError(message, path) {
@@ -919,13 +948,18 @@ function authPage(register) {
     }
     setBtnLoading(submitBtn, true);
     try {
+      errorBox.textContent = 'Connecting to A-LEX…';
+      await waitForApiReady();
+      errorBox.textContent = '';
       await post(register ? '/register' : '/login', { email: f.get('email'), password: f.get('password') });
       await ensureSession(true);
       haptic(14);
       navigate(safeNextPath() || '/dashboard', { replace: true });
     } catch (err) {
       setBtnLoading(submitBtn, false);
-      errorBox.textContent = err.message;
+      errorBox.textContent = err.status === 503
+        ? 'A-LEX could not complete that request (503). Please try again.'
+        : err.message;
       if (register && err.status === 409) {
         errorBox.insertAdjacentHTML('beforeend', ` <a href="/login${nextQuery}">Log in instead</a>.`);
       }
@@ -2273,7 +2307,7 @@ async function boot() {
   }
   if (!shouldMock) {
     const pingServer = async () => {
-      if (location.pathname !== '/dashboard' || document.visibilityState !== 'visible') return;
+      if (!['/dashboard', '/login', '/register'].includes(location.pathname) || document.visibilityState !== 'visible') return;
       try {
         const response = await fetch('/api/health', { cache: 'no-store', credentials: 'omit' });
         if (!response.ok) console.warn(`[A-LEX] API heartbeat failed (${response.status}).`);

@@ -9687,6 +9687,7 @@ function randomHex(len) {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 var handlers = [
+  http.get("/api/health", () => HttpResponse.json({ status: "ok" })),
   http.post("/api/register", async ({ request }) => {
     await delay(150);
     const body = await request.json().catch(() => ({}));
