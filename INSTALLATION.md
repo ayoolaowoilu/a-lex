@@ -89,6 +89,8 @@ and signing an IPA requires macOS, Xcode, an Apple Developer account, and
 `ALEX_IOS_TEAM_ID` set to the 10-character Team ID. Add `--project-only` to
 generate without building an IPA. APKs, IPAs, generated projects, and signing
 keys stay on the computer that builds them; no app binary is uploaded.
+The CLI IPA uses development signing for devices allowed by its provisioning
+profile; it is not an App Store distribution build.
 The current iOS target is a basic WebView of the configured live site and does
 not yet apply Android-specific offline, splash/onboarding, or Firebase settings.
 

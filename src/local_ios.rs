@@ -1,6 +1,9 @@
 use crate::local_build::BuildInputs;
 use anyhow::{Context, anyhow};
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 use tokio::{fs, io::copy, process::Command};
 
 pub(super) async fn build(
@@ -94,9 +97,9 @@ pub(super) async fn build(
     }
     let output = output.unwrap_or_else(|| current_dir.join(format!("alex-{app_id}.ipa")));
     ensure_output_is_new(&output).await?;
-    let archive = project.join("build/ALEX.xcarchive");
-    let export = project.join("build/export");
-    fs::create_dir_all(project.join("build")).await?;
+    let build_dir = prepare_build_directory(&project).await?;
+    let archive = build_dir.join("ALEX.xcarchive");
+    let export = build_dir.join("export");
     crate::terminal::info("Archiving the iOS app with Xcode...");
     let mut archive_command = Command::new("xcodebuild");
     archive_command
@@ -166,6 +169,37 @@ async fn ensure_output_is_new(output: &std::path::Path) -> anyhow::Result<()> {
     }
 }
 
+async fn prepare_build_directory(project: &Path) -> anyhow::Result<PathBuf> {
+    let build_dir = project.join("build");
+    match fs::symlink_metadata(&build_dir).await {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            anyhow::bail!(
+                "iOS build path {} is not a regular directory",
+                build_dir.display()
+            )
+        }
+        Ok(_) => fs::remove_dir_all(&build_dir).await.with_context(|| {
+            format!(
+                "could not clear old iOS build files at {}",
+                build_dir.display()
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| {
+                format!("could not inspect iOS build path {}", build_dir.display())
+            });
+        }
+    }
+    fs::create_dir_all(&build_dir).await.with_context(|| {
+        format!(
+            "could not create iOS build directory {}",
+            build_dir.display()
+        )
+    })?;
+    Ok(build_dir)
+}
+
 async fn generate_project(
     project: &std::path::Path,
     name: &str,
@@ -174,6 +208,8 @@ async fn generate_project(
 ) -> anyhow::Result<()> {
     let xcode = project.join("ALEX.xcodeproj");
     fs::create_dir_all(&xcode).await?;
+    let scheme_dir = xcode.join("xcshareddata/xcschemes");
+    fs::create_dir_all(&scheme_dir).await?;
     fs::create_dir_all(project.join("Sources")).await?;
     let swift_url = serde_json::to_string(url)?;
     let display_name = xml_escape(name);
@@ -286,6 +322,32 @@ struct WebsiteView: UIViewRepresentable {{
 "#,
         env::var("ALEX_IOS_TEAM_ID").unwrap_or_default()
     );
+    let scheme = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="666666666666666666666666" BuildableName="ALEX.app" BlueprintName="ALEX" ReferencedContainer="container:ALEX.xcodeproj"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
+    <Testables/>
+  </TestAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
+    <BuildableProductRunnable runnableDebuggingMode="0">
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="666666666666666666666666" BuildableName="ALEX.app" BlueprintName="ALEX" ReferencedContainer="container:ALEX.xcodeproj"/>
+    </BuildableProductRunnable>
+  </LaunchAction>
+  <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
+    <BuildableProductRunnable runnableDebuggingMode="0">
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="666666666666666666666666" BuildableName="ALEX.app" BlueprintName="ALEX" ReferencedContainer="container:ALEX.xcodeproj"/>
+    </BuildableProductRunnable>
+  </ProfileAction>
+  <AnalyzeAction buildConfiguration="Debug"/>
+  <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+"#;
 
     fs::write(project.join("Info.plist"), plist)
         .await
@@ -296,6 +358,9 @@ struct WebsiteView: UIViewRepresentable {{
     fs::write(xcode.join("project.pbxproj"), pbxproj)
         .await
         .context("could not write Xcode project configuration")?;
+    fs::write(scheme_dir.join("ALEX.xcscheme"), scheme)
+        .await
+        .context("could not write the shared Xcode scheme")?;
     fs::write(project.join("ExportOptions.plist"), export_options)
         .await
         .context("could not write iOS export configuration")?;
@@ -351,11 +416,54 @@ mod tests {
         let project_file = fs::read_to_string(project.join("ALEX.xcodeproj/project.pbxproj"))
             .await
             .unwrap();
+        let export_options = fs::read_to_string(project.join("ExportOptions.plist"))
+            .await
+            .unwrap();
+        let scheme =
+            fs::read_to_string(project.join("ALEX.xcodeproj/xcshareddata/xcschemes/ALEX.xcscheme"))
+                .await
+                .unwrap();
         assert!(plist.contains("Example &lt;Site&gt;"));
         assert!(plist.contains("com.example.site"));
         assert!(source.contains("https://example.com/path"));
         assert!(project_file.contains("PBXNativeTarget"));
+        assert!(scheme.contains("BlueprintIdentifier=\"666666666666666666666666\""));
+        let plist_without_doctype = plist
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("<!DOCTYPE"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let export_options_without_doctype = export_options
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("<!DOCTYPE"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        roxmltree::Document::parse(&plist_without_doctype).unwrap();
+        roxmltree::Document::parse(&export_options_without_doctype).unwrap();
+        roxmltree::Document::parse(&scheme).unwrap();
 
+        fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn repeated_ios_builds_clear_only_generated_build_artifacts() {
+        let project = env::temp_dir().join(format!(
+            "alex-ios-build-cleanup-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let old_file = project.join("build/export/old.ipa");
+        fs::create_dir_all(old_file.parent().unwrap())
+            .await
+            .unwrap();
+        fs::write(&old_file, b"stale").await.unwrap();
+
+        let build_dir = prepare_build_directory(&project).await.unwrap();
+
+        assert!(build_dir.is_dir());
+        assert!(!fs::try_exists(old_file).await.unwrap());
         fs::remove_dir_all(project).await.unwrap();
     }
 }

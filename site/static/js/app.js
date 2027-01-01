@@ -1010,7 +1010,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       command.textContent = value;
       copyButton.dataset.copy = value;
       help.textContent = platform === 'ios'
-        ? 'Generates a basic WebView Xcode project; signing an IPA requires macOS, Xcode, and Apple signing setup.'
+        ? 'Generates a basic WebView Xcode project; a development-signed IPA requires macOS, Xcode, and Apple signing setup.'
         : 'Builds a signed APK. The first build installs the required Android tools after you accept the SDK license.';
     });
   }

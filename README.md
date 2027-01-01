@@ -125,15 +125,113 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   `settings.json.txt`, in the folder where you run the command. Use double
   quotes for keys and text, and do not add comments or trailing commas. It
   merges the keys you provide into the app's current settings, so you can
-  include only the sections you want to change.
+  include only the sections you want to change. JSON objects merge
+  recursively; when you supply `onboarding`, that array replaces the saved
+  slide list. These settings are used by the Android build. The current iOS
+  WebView build does not apply Android splash, onboarding, offline, or
+  notification settings.
 
-  For example, this sets the splash duration and customizes the onboarding
-  button:
+  The supported sections and fields are listed below. Omit a field to use its
+  default. Colors must be six-digit `#RRGGBB` strings; numeric fields must be
+  JSON numbers, and switches must be `true` or `false`.
+
+  **`splash` — Android launch screen**
+
+  | Field | Type / allowed values | Default and behavior |
+  | --- | --- | --- |
+  | `type` | `"static"` or `"lottie"` | `"static"`. Selecting an image or site icon uses the image slideshow presentation automatically. |
+  | `duration` | Integer, 500–5000 | `1800` milliseconds. The dashboard slider offers 1000–5000 ms. |
+  | `image` | Boolean | `false`. Set `true` to show the selected background image. |
+  | `image_source` | `"upload"`, `"site-logo"`, or `"site-hero"` | `"upload"`. `site-logo` and `site-hero` require the corresponding website image to be available. |
+  | `show_site_icon` | Boolean | `false`. Overlays the fetched website icon; requires that icon to be available. |
+  | `show_text` | Boolean | `false`. Shows the website title over the splash screen. |
+
+  For an uploaded splash image, run
+  `alex upload-media --app-id "<APP_ID>" --name splash --src "splash.png"`.
+  The dashboard accepts PNG, JPG, and WebP images up to 10 MB.
+
+  **`onboarding_settings` — shared onboarding appearance**
+
+  | Field | Type / allowed values | Default and behavior |
+  | --- | --- | --- |
+  | `primary_color` | `#RRGGBB` | `"#5B4DFF"`. Main accent and default button color. |
+  | `secondary_color` | `#RRGGBB` | `"#475569"`. Alternate button color. |
+  | `background` | `#RRGGBB` | `"#FAF9FF"`. Onboarding screen background. |
+  | `button_color_source` | `"primary"`, `"secondary"`, or `"custom"` | `"primary"`. Chooses which color is used for the button. |
+  | `button_color` | `#RRGGBB` | `"#5B4DFF"`. Used when `button_color_source` is `"custom"`. |
+  | `button_text_color` | `#RRGGBB` | `"#FFFFFF"`. Text color for a filled button. |
+  | `button_style` | `"filled"`, `"outline"`, or `"text"` | `"filled"`. |
+  | `button_radius` | Integer, 0–28 | `10` pixels. |
+  | `button_width` | Integer, 25–100 | `66` percent of the screen width. |
+  | `button_text_size` | Integer, 10–24 | `14` pixels. |
+  | `button_label` | Text, 1–32 characters | `"Continue"`. Label used before the last slide. |
+  | `finish_label` | Text, 1–32 characters | `"Get started"`. Label on the final slide. |
+  | `button_placement` | `"top"` or `"bottom"` | `"bottom"`. Sets the default vertical position when `button_y` is omitted. |
+  | `button_x` | Integer, 0–100 | `50` percent from the left. |
+  | `button_y` | Integer, 0–100 | `88` percent from the top, or `14` when `button_placement` is `"top"`. |
+  | `show_skip` | Boolean | `true`. Shows a Skip control. |
+  | `use_cards` | Boolean | `true`. Shows slide content on cards. |
+
+  The builder clamps numeric values to the ranges above. For a good visual
+  result, keep `button_x` around 4–96 and `button_y` around 8–94; the dashboard
+  controls use those narrower ranges.
+
+  **`onboarding` — slides**
+
+  This is an array of up to five slide objects. An empty array uses a single
+  welcome slide based on the app's fetched website title and description.
+  Dashboard inputs allow titles up to 80 characters and descriptions up to
+  240 characters.
+
+  | Slide field | Type / allowed values | Default and behavior |
+  | --- | --- | --- |
+  | `title` | Text | `"Welcome"` when omitted. |
+  | `description` | Text | Empty text when omitted. |
+  | `layout` | `"text"`, `"image"`, or `"mixed"` | `"text"`. `image` shows only artwork; `mixed` combines artwork and text. |
+  | `image` | Boolean | `false`. Set `true` when the slide uses an uploaded image. |
+  | `image_fit` | `"cover"`, `"contain"`, or `"fill"` | `"cover"`. Crop to fill, fit the full image, or stretch it. |
+  | `image_position` | `"top"`, `"center"`, or `"bottom"` | `"center"`. Sets the image's focus position. |
+  | `text_alignment` | `"left"`, `"center"`, or `"right"` | `"center"`. |
+  | `card_color` | `#RRGGBB` | `"#FFFFFF"`. |
+  | `card_radius` | Integer, 0–40 | `28` pixels. |
+  | `card_shadow` | Boolean | `true`. |
+
+  For an image slide, set `"image": true` and upload the matching zero-based
+  image name: `--name slide-0` for the first slide, `--name slide-1` for the
+  second, and so on through `slide-4`. For example:
+  `alex upload-media --app-id "<APP_ID>" --name slide-0 --src "welcome.png"`.
+  An image-only layout also needs an image. Supported dashboard image formats
+  are PNG, JPG, and WebP.
+
+  **`offline` — offline behavior**
+
+  | Field | Type / allowed values | Default and behavior |
+  | --- | --- | --- |
+  | `source` | `"fallback"`, `"github"`, or `"upload"` | `"fallback"`. Selects the offline content source. |
+  | `title` | Text, up to 100 characters | `"You're offline"`. Fallback page heading. |
+  | `message` | Text, up to 500 characters | `"Reconnect to the internet and try again."` Fallback page message. |
+  | `repository` | GitHub repository URL | Required for `"github"`; use a URL such as `https://github.com/owner/site`. |
+  | `branch` | Text, 1–200 characters | `"main"` for `"github"`. |
+  | `directory` | Relative path inside the downloaded or uploaded archive | Optional; leave empty to use the archive root. Absolute paths and parent-directory traversal are rejected. |
+
+  For `"github"`, a private-repository token is stored separately by the
+  dashboard; do not put credentials in `settings.json`. For `"upload"`, upload
+  a ZIP of the static site with `alex upload-offline-site`; it must contain an
+  `index.html` file. `directory` can select a subfolder such as `dist`.
+
+  **Other app settings:** `site_metadata` is fetched from the website and is
+  maintained by A-LEX; do not edit it in this file. Configure push notifications
+  by uploading the matching Firebase Android `google-services.json` with
+  `alex upload-firebase`, rather than setting `notifications` manually. The app
+  icon is set separately with `alex icon`.
+
+  Example `settings.json`:
   ```json
   {
     "splash": {
-      "duration": 2500,
-      "image": true,
+      "type": "static",
+      "duration": 1800,
+      "image": false,
       "image_source": "upload",
       "show_site_icon": false,
       "show_text": true
@@ -151,6 +249,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
       "button_text_size": 16,
       "button_label": "Continue",
       "finish_label": "Open app",
+      "button_placement": "bottom",
       "button_x": 50,
       "button_y": 88,
       "show_skip": true,
@@ -162,12 +261,19 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
         "description": "Everything you need, in one place.",
         "layout": "text",
         "image": false,
+        "image_fit": "cover",
+        "image_position": "center",
         "text_alignment": "center",
         "card_color": "#FFFFFF",
         "card_radius": 24,
         "card_shadow": true
       }
-    ]
+    ],
+    "offline": {
+      "source": "fallback",
+      "title": "You're offline",
+      "message": "Reconnect to the internet and try again."
+    }
   }
   ```
 
@@ -175,25 +281,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   ```sh
   alex configure --app-id "<APP_ID>" --file "settings.json"
   ```
-
-  Colors use `#RRGGBB`. `button_color_source` can be `primary`, `secondary`,
-  or `custom`; `button_style` can be `filled`, `outline`, or `text`.
-  `button_width` is a percentage (25–100), `button_radius` is pixels (0–28),
-  and `button_text_size` is pixels (10–24). `button_x` and `button_y` position
-  the button as percentages across and down the screen. Splash `duration` is
-  milliseconds; use 1000–5000. To use an uploaded splash image, upload it with
-  `alex upload-media --app-id "<APP_ID>" --name splash --src "splash.png"`.
-  `image_source` can be `upload`, `site-logo`, or `site-hero`.
-
-  You can also define onboarding slides with an `onboarding` array containing
-  up to five objects. Each slide supports `title`, `description`, `layout`
-  (`text`, `image`, or `mixed`), `image` (`true` or `false`),
-  `image_fit` (`cover`, `contain`, or `fill`), `image_position` (`top`,
-  `center`, or `bottom`), `text_alignment` (`left`, `center`, or `right`),
-  `card_color`, `card_radius`, and `card_shadow`. For an image slide, set
-  `"image": true` and upload its image using the matching zero-based name,
-  such as `--name slide-0` for the first slide. Build the app again after
-  changing settings to include them in the next APK.
+  Build the app again after changing settings to include them in the next APK.
 - `upload-media` accepts `splash`, `site-logo`, `site-hero`, or `slide-0`
   through `slide-4` as the media name. Use the app's **Splash** or
   **Onboarding** tab to configure how the uploaded image is used.
@@ -221,9 +309,11 @@ license prompt in the terminal.
 
 iOS generates an Xcode project under `.alex/projects/`. On Windows or Linux,
 the command creates the project for you to open/build on a Mac. To build a
-signed IPA directly, run the CLI on macOS with Xcode installed, sign in to your
-Apple Developer account, and set `ALEX_IOS_TEAM_ID` to your 10-character Team
-ID. Use `--project-only` to generate the project without creating an IPA.
+development-signed IPA directly, run the CLI on macOS with Xcode installed,
+sign in to your Apple Developer account, and set `ALEX_IOS_TEAM_ID` to your
+10-character Team ID. Use `--project-only` to generate the project without
+creating an IPA. This development IPA is for devices allowed by its provisioning
+profile; it is not an App Store distribution build.
 Optionally set `--output FILE.ipa` for the IPA destination.
 The current iOS target wraps the configured live website in a basic WebView;
 Android-specific offline assets, splash/onboarding settings, and Firebase

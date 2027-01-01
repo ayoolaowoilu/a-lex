@@ -1398,6 +1398,11 @@ mod tests {
         let manifest = tokio::fs::read_to_string(project.join("app/src/main/AndroidManifest.xml"))
             .await
             .unwrap();
+        let build_gradle = tokio::fs::read_to_string(project.join("app/build.gradle.kts"))
+            .await
+            .unwrap();
+        assert!(build_gradle.contains("compileSdk = 35"));
+        assert!(build_gradle.contains("targetSdk = 34"));
         assert!(splash.contains("\"lottie\" -> setContentView"));
         assert!(onboarding.contains(r#""A \"quoted\" slide""#));
         assert!(onboarding.contains(r#""First line\nsecond line""#));
@@ -1476,6 +1481,9 @@ mod tests {
         )
         .await
         .unwrap();
+        let gradle = tokio::fs::read_to_string(project.join("app/build.gradle.kts"))
+            .await
+            .unwrap();
         assert!(splash.contains("ImageView.ScaleType.FIT_CENTER"));
         assert!(splash.contains("assets.open(\"site-logo.png\")"));
         assert!(splash.contains("\"Example Site\""));
@@ -1484,6 +1492,9 @@ mod tests {
         assert!(onboarding.contains("private val buttonWidth = 78"));
         assert!(onboarding.contains("private val buttonTextSize = 18"));
         assert!(onboarding.contains("\"A polished website description.\""));
+        assert!(gradle.contains("sourceCompatibility = JavaVersion.VERSION_17"));
+        assert!(gradle.contains("targetCompatibility = JavaVersion.VERSION_17"));
+        assert!(gradle.contains("jvmTarget = \"17\""));
         tokio::fs::remove_dir_all(project).await.unwrap();
     }
 }
