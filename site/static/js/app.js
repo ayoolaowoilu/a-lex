@@ -2,6 +2,24 @@ const root = document.querySelector('#app');
 const gif = n => `/static/gifs/${n}.gif`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const THEME_STORAGE_KEY = 'alex_theme';
+const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let themePreference = localStorage.getItem(THEME_STORAGE_KEY) || 'system';
+function applyTheme(preference, persist = false) {
+  themePreference = ['system', 'light', 'dark'].includes(preference) ? preference : 'system';
+  const resolvedTheme = themePreference === 'system'
+    ? (systemThemeQuery.matches ? 'dark' : 'light')
+    : themePreference;
+  document.documentElement.dataset.theme = resolvedTheme;
+  document.documentElement.dataset.themePreference = themePreference;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#11121A' : '#5B4DFF');
+  if (persist) localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+}
+applyTheme(themePreference);
+systemThemeQuery.addEventListener('change', () => {
+  if (themePreference === 'system') applyTheme('system');
+});
+
 // ── Tactile feedback & helpers ──────────────────────────────────────────────
 let hasUserGesture = false;
 const haptic = (ms = 10) => {
@@ -337,6 +355,188 @@ const icons = {
   sparkles: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9z"/></svg>',
 };
 
+const docsSections = [
+  {
+    id: 'getting-started',
+    category: 'START HERE',
+    title: 'Choose a platform and build',
+    summary: 'Prerequisites, platform selection, first-build behavior, and the core CLI commands.',
+    keywords: 'android ios apk ipa app id verification login alex build platform project only',
+    content: `
+      <p class="docs-lead">A-LEX wraps a verified website in a native Android or iOS app. Choose the target explicitly so the command produces the artifact you expect.</p>
+      <div class="docs-code-grid">
+        <div><span class="docs-label">Android · signed APK</span><pre><code>alex build --platform android --app-id "&lt;APP_ID&gt;"</code></pre></div>
+        <div><span class="docs-label">iOS · Xcode project or IPA</span><pre><code>alex build --platform ios --app-id "&lt;APP_ID&gt;"</code></pre></div>
+      </div>
+      <h3>Before your first build</h3>
+      <ol>
+        <li>Sign in with <code>alex login</code> (or create an account with <code>alex register</code>).</li>
+        <li>Create the app and publish its ownership-verification file at the root of your website.</li>
+        <li>Run <code>alex verify --app-id "&lt;APP_ID&gt;"</code>, then build with the same app ID.</li>
+      </ol>
+      <p>Find IDs with <code>alex apps</code>. If <code>--platform</code> is omitted, Android is selected. Android's first build downloads the required local toolchain and may pause for you to review the Android SDK license. Later builds reuse the cached tools.</p>
+      <div class="docs-callout"><strong>Build location</strong><span>Builds and signing happen on your computer. The shared A-LEX server provides app metadata and configuration; it does not compile or store your APK/IPA.</span></div>
+      <h3>Useful commands</h3>
+      <div class="docs-command-list">
+        <code>alex --web</code><span>Open the local dashboard.</span>
+        <code>alex docs</code><span>Open this guide without signing in.</span>
+        <code>alex build --help</code><span>See platform, output, and project-only options.</span>
+      </div>`,
+  },
+  {
+    id: 'android-toolchain',
+    category: 'ANDROID',
+    title: 'Android build tools explained',
+    summary: 'What A-LEX installs, what Gradle does, SDK/API levels, plugins, and app libraries.',
+    keywords: 'android apk rust cargo jdk java 17 gradle 8.9 sdk platform 35 build tools 35.0.0 android cli command line tools adb aapt2 d8 zipalign apksigner kotlin 2.0.21 AGP 8.7.3 androidx core appcompat viewpager material firebase messaging lottie compileSdk targetSdk minSdk signing keytool',
+    content: `
+      <p class="docs-lead">The Rust-based A-LEX CLI prepares the Android project, checks/downloads the local toolchain, invokes Gradle, signs the release APK, verifies its signature, and copies the result to your requested output path. Rust is the CLI's implementation language; it is not an Android SDK download or a language you need to install when using a prebuilt A-LEX release.</p>
+      <h3>Host tools installed or used</h3>
+      <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Tool</th><th>Version / component</th><th>What it does</th></tr></thead><tbody>
+        <tr><td>JDK</td><td>17 (Eclipse Temurin/Adoptium)</td><td>Runs Gradle and provides <code>keytool</code> for a local release-signing keystore. Java and Kotlin bytecode targets are both 17.</td></tr>
+        <tr><td>Gradle</td><td>8.9</td><td>Runs the generated build scripts and the <code>assembleRelease</code> task through the Gradle wrapper.</td></tr>
+        <tr><td>Android SDK platform</td><td>35</td><td>Android API definitions used to compile the app (<code>compileSdk</code>).</td></tr>
+        <tr><td>Android build-tools</td><td>35.0.0</td><td>Android packaging/signing utilities, including AAPT2, D8, zipalign, and apksigner.</td></tr>
+        <tr><td>Platform-tools</td><td>Current installed package</td><td>Android platform utilities; installed alongside the required SDK platform and build-tools.</td></tr>
+        <tr><td>Android Gradle Plugin</td><td>8.7.3</td><td>Connects Android project configuration and packaging tasks to Gradle.</td></tr>
+        <tr><td>Kotlin Android plugin</td><td>2.0.21</td><td>Compiles the generated Kotlin Android code.</td></tr>
+      </tbody></table></div>
+      <h3>SDK levels are different settings</h3>
+      <div class="docs-level-grid">
+        <div><b>compileSdk 35</b><span>Available APIs for compiling. It must meet the newest library's requirement.</span></div>
+        <div><b>targetSdk 34</b><span>Runtime behavior level the app declares for Android.</span></div>
+        <div><b>minSdk 23</b><span>Oldest Android API level the generated app supports.</span></div>
+      </div>
+      <h3>Libraries packaged into the Android app</h3>
+      <p>These are app dependencies, not separate computer installations:</p>
+      <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Library</th><th>Version</th><th>Role</th></tr></thead><tbody>
+        <tr><td>AndroidX Core KTX</td><td>1.15.0</td><td>Android and Kotlin platform helpers.</td></tr>
+        <tr><td>AndroidX AppCompat</td><td>1.7.0</td><td>Compatibility UI components.</td></tr>
+        <tr><td>AndroidX ViewPager2</td><td>1.1.0</td><td>Onboarding slide paging.</td></tr>
+        <tr><td>Material Components</td><td>1.12.0</td><td>Material design widgets and styling.</td></tr>
+        <tr><td>Firebase Messaging</td><td>24.1.0</td><td>Push messaging when Firebase is configured.</td></tr>
+        <tr><td>Lottie Android</td><td>6.6.2</td><td>Animated splash-screen support.</td></tr>
+      </tbody></table></div>
+      <h3>Downloads, licenses, and cached files</h3>
+      <p>On the first APK build, A-LEX obtains JDK 17, Gradle 8.9, Android command-line tools, platform 35, build-tools 35.0.0, and platform-tools as needed. Review and accept the Android SDK license in the terminal when prompted. The managed JDK/Gradle/SDK toolchain is cached under <code>~/.alex/toolchains/</code> (on Windows, under your user profile); generated projects and keystores are under <code>.alex/</code> in the directory where you run the build. If the download or license step fails, rerun the build after resolving the displayed cause; do not install API 34 manually for this template.</p>`,
+  },
+  {
+    id: 'ios-toolchain',
+    category: 'IOS',
+    title: 'iOS project and IPA requirements',
+    summary: 'Swift, Xcode, macOS signing requirements, Team ID, and the iOS feature boundary.',
+    keywords: 'ios xcode xcodebuild swift 5 ipa archive export project only macos apple developer team id ALEX_IOS_TEAM_ID windows linux deployment target 15 webview',
+    content: `
+      <p class="docs-lead">The iOS target is a native Swift 5 application that displays the configured website in a WKWebView. A-LEX can generate the Xcode project on Windows, Linux, or macOS; Apple's Xcode tools are required to compile and sign an IPA.</p>
+      <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Component</th><th>Requirement / role</th></tr></thead><tbody>
+        <tr><td>Xcode and iOS SDK</td><td>Installed on macOS; Xcode provides the compiler, SDK, simulator/device build settings, and <code>xcodebuild</code>.</td></tr>
+        <tr><td>Swift</td><td>Swift 5 source in the generated project.</td></tr>
+        <tr><td>Deployment target</td><td>iOS 15.0.</td></tr>
+        <tr><td>Signing</td><td>For a directly generated development IPA: macOS, Xcode signed in to an Apple Developer account, and a valid 10-character alphanumeric <code>ALEX_IOS_TEAM_ID</code>.</td></tr>
+      </tbody></table></div>
+      <h3>Generate a project without building an IPA</h3>
+      <pre><code>alex build --platform ios --app-id "&lt;APP_ID&gt;" --project-only</code></pre>
+      <p>The project is written under <code>.alex/projects/&lt;APP_ID&gt;-ios/</code>. Open <code>ALEX.xcodeproj</code> on a Mac to configure signing and build in Xcode. On Windows or Linux, a normal iOS build command generates the project and reports that Xcode is required for an IPA.</p>
+      <h3>Build a signed development IPA on macOS</h3>
+      <pre><code># Set the Team ID in your shell, then run:
+alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code></pre>
+      <p>A-LEX invokes <code>xcodebuild</code> to archive the app and export <code>ALEX.ipa</code>. The resulting development IPA uses the provisioning profile selected by Xcode; it is not an App Store distribution build.</p>
+      <div class="docs-callout docs-callout-warn"><strong>Feature boundary</strong><span>Android splash, onboarding, offline-site, and Firebase push settings are not applied to the current iOS WebView app.</span></div>`,
+  },
+  {
+    id: 'settings-json',
+    category: 'CONFIGURATION',
+    title: 'App settings and settings.json',
+    summary: 'Configure splash, onboarding, and offline behavior with the dashboard or JSON.',
+    keywords: 'settings json splash duration image image_source site-logo site-hero onboarding button primary_color secondary_color background button_color_source button_style radius width label skip cards slide layout image_fit image_position text_alignment offline source github upload repository branch directory configure',
+    content: `
+      <p class="docs-lead">The dashboard is the easiest way to edit settings. For automation, use a UTF-8 JSON file and run <code>alex configure --app-id "&lt;APP_ID&gt;" --file "settings.json"</code>. Use double-quoted keys and strings, no comments or trailing commas. The command merges supplied object keys into saved settings; an <code>onboarding</code> array replaces the slide list. Omitted values keep their defaults.</p>
+      <div class="docs-callout"><strong>JSON value types matter</strong><span>Colors use six-digit <code>#RRGGBB</code> strings, switches use <code>true</code>/<code>false</code>, and numeric values are JSON numbers (not quoted strings). The generated Android app ignores unknown settings.</span></div>
+      <details class="docs-details" open><summary>Splash screen · <code>splash</code></summary>
+        <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
+          <tr><td><code>type</code></td><td><code>static</code>, <code>lottie</code>, <code>slideshow</code> · default <code>static</code></td><td>Presentation mode. Selected artwork can use the slideshow presentation.</td></tr>
+          <tr><td><code>duration</code></td><td>Integer 500–5000 · default 1800</td><td>Display duration in milliseconds.</td></tr>
+          <tr><td><code>image</code></td><td>Boolean · default <code>false</code></td><td>Show the selected background image.</td></tr>
+          <tr><td><code>image_source</code></td><td><code>upload</code>, <code>site-logo</code>, <code>site-hero</code> · default <code>upload</code></td><td>Where the background artwork comes from.</td></tr>
+          <tr><td><code>show_site_icon</code></td><td>Boolean · default <code>false</code></td><td>Overlay the fetched website icon.</td></tr>
+          <tr><td><code>show_text</code></td><td>Boolean · default <code>false</code></td><td>Show the website title.</td></tr>
+        </tbody></table></div>
+        <p>Upload splash artwork with <code>alex upload-media --app-id "&lt;APP_ID&gt;" --name splash --src "splash.png"</code>.</p>
+      </details>
+      <details class="docs-details"><summary>Onboarding appearance · <code>onboarding_settings</code></summary>
+        <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Fields</th><th>Allowed values / defaults</th><th>Meaning</th></tr></thead><tbody>
+          <tr><td><code>primary_color</code>, <code>secondary_color</code>, <code>background</code></td><td>Hex colors · <code>#5B4DFF</code>, <code>#475569</code>, <code>#FAF9FF</code></td><td>Primary and alternate accents, and screen background.</td></tr>
+          <tr><td><code>button_color_source</code>, <code>button_color</code>, <code>button_text_color</code></td><td><code>primary</code>/<code>secondary</code>/<code>custom</code> · default primary; colors default <code>#5B4DFF</code>/<code>#FFFFFF</code></td><td>Select the button color and filled-button text color.</td></tr>
+          <tr><td><code>button_style</code>, <code>button_radius</code></td><td><code>filled</code>/<code>outline</code>/<code>text</code> · default filled; integer 0–28 · default 10</td><td>Button appearance and corner radius in pixels.</td></tr>
+          <tr><td><code>button_width</code>, <code>button_text_size</code></td><td>Integer 25–100 · default 66; integer 10–24 · default 14</td><td>Width as a percent of screen and text size in pixels.</td></tr>
+          <tr><td><code>button_label</code>, <code>finish_label</code></td><td>1–32 characters · defaults <code>Continue</code>, <code>Get started</code></td><td>Labels before the last slide and on the final slide.</td></tr>
+          <tr><td><code>button_placement</code>, <code>button_x</code>, <code>button_y</code></td><td><code>top</code>/<code>bottom</code> · default bottom; coordinates 0–100 · defaults 50 and 88 (top placement defaults y to 14)</td><td>Default vertical placement and button position as screen percentages.</td></tr>
+          <tr><td><code>show_skip</code>, <code>use_cards</code></td><td>Boolean · both default <code>true</code></td><td>Show Skip and put slide content on cards.</td></tr>
+        </tbody></table></div>
+      </details>
+      <details class="docs-details"><summary>Onboarding slides · <code>onboarding</code></summary>
+        <p>An array of up to five slide objects; an empty array uses a welcome slide from the website metadata.</p>
+        <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
+          <tr><td><code>title</code>, <code>description</code></td><td>Text · title defaults to <code>Welcome</code>; description defaults empty</td><td>Slide heading and supporting copy.</td></tr>
+          <tr><td><code>layout</code></td><td><code>text</code>, <code>image</code>, <code>mixed</code> · default text</td><td>Text only, artwork only, or both.</td></tr>
+          <tr><td><code>image</code></td><td>Boolean · default <code>false</code></td><td>Enable artwork on the slide.</td></tr>
+          <tr><td><code>image_fit</code>, <code>image_position</code></td><td><code>cover</code>/<code>contain</code>/<code>fill</code> · default cover; <code>top</code>/<code>center</code>/<code>bottom</code> · default center</td><td>Artwork crop/fit and focal position.</td></tr>
+          <tr><td><code>text_alignment</code></td><td><code>left</code>, <code>center</code>, <code>right</code> · default center</td><td>Align slide text.</td></tr>
+          <tr><td><code>card_color</code>, <code>card_radius</code>, <code>card_shadow</code></td><td>Hex color · default <code>#FFFFFF</code>; integer 0–40 · default 28; boolean · default true</td><td>Card surface color, radius in pixels, and shadow.</td></tr>
+        </tbody></table></div>
+        <p>For slide images, use <code>alex upload-media --app-id "&lt;APP_ID&gt;" --name slide-0 --src "welcome.png"</code> (names run from <code>slide-0</code> to <code>slide-4</code>).</p>
+      </details>
+      <details class="docs-details"><summary>Offline behavior · <code>offline</code></summary>
+        <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
+          <tr><td><code>source</code></td><td><code>fallback</code>, <code>github</code>, <code>upload</code> · default fallback</td><td>Choose a message, GitHub repository, or uploaded static-site ZIP.</td></tr>
+          <tr><td><code>title</code>, <code>message</code></td><td>Text up to 100 / 500 characters · defaults <code>You're offline</code> / <code>Reconnect to the internet and try again.</code></td><td>Fallback page heading and message.</td></tr>
+          <tr><td><code>repository</code></td><td>GitHub repository URL · required for GitHub source</td><td>For example <code>https://github.com/owner/site</code>.</td></tr>
+          <tr><td><code>branch</code></td><td>1–200 characters · default <code>main</code></td><td>Git branch to fetch.</td></tr>
+          <tr><td><code>directory</code></td><td>Optional relative path</td><td>Subfolder inside the archive, such as <code>dist</code>; absolute paths and parent traversal are rejected.</td></tr>
+        </tbody></table></div>
+        <p>Private GitHub credentials are stored separately in the dashboard; never put tokens in this JSON file. Uploaded ZIPs must contain an <code>index.html</code>.</p>
+      </details>
+      <p class="docs-footnote">The app icon, website metadata, and Firebase Android configuration are managed separately: use <code>alex icon</code>, <code>alex upload-media</code>, or <code>alex upload-firebase</code>. The current iOS WebView target does not apply Android settings.</p>`,
+  },
+  {
+    id: 'troubleshooting',
+    category: 'TROUBLESHOOTING',
+    title: 'Build errors and how to fix them',
+    summary: 'SDK downloads, license prompts, settings errors, signing, and platform-specific failures.',
+    keywords: 'error failure troubleshoot sdk manager sdkmanager android cli license package platforms android-35 build-tools 35.0.0 cache download network ALEX_KEYSTORE_PASSWORD inconsistent jvm target compileSdk 34 core 1.15.0 ios xcode team signing settings invalid field notification red',
+    content: `
+      <p class="docs-lead">Start with the exact error in the terminal log. A-LEX reports each build stage and preserves the generated project/logs locally so you can inspect the Gradle or Xcode output.</p>
+      <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Message / symptom</th><th>What to do</th></tr></thead><tbody>
+        <tr><td>Android SDK license prompt</td><td>Read and accept the Android SDK license in the terminal. The first build installs platform 35 and build-tools 35.0.0; rerun the build after accepting.</td></tr>
+        <tr><td>Package/platform not found or download fails</td><td>Check network access to Google's Android repository and the displayed SDK CLI output. Rerun the build so A-LEX can continue setup; the generated project needs API 35, not API 34.</td></tr>
+        <tr><td><code>ALEX_KEYSTORE_PASSWORD is not set</code></td><td>The CLI creates and passes the local signing password to Gradle automatically. Use the current A-LEX CLI build; you should not have to define this variable manually. If an old generated project is being built outside A-LEX, rebuild it with the CLI to refresh its generated Gradle files.</td></tr>
+        <tr><td>Dependency requires compile SDK 35</td><td>The current template compiles against API 35. If an old generated project still says 34, run <code>alex build</code> again to regenerate it.</td></tr>
+        <tr><td>Java/Kotlin JVM-target mismatch</td><td>The current template targets JVM 17 for both Java and Kotlin. Regenerate an old project with the current CLI instead of changing only one target.</td></tr>
+        <tr><td>Settings validation error</td><td>For dashboard/API settings errors, follow the notification's <b>Open field</b> action; A-LEX opens the right tab, highlights the invalid control in red, and displays the reason. Correct the field and save again.</td></tr>
+        <tr><td>iOS project generated, but no IPA</td><td>This is expected on Windows/Linux or when signing isn't configured. Build the IPA on macOS with Xcode and a valid <code>ALEX_IOS_TEAM_ID</code>; use <code>--project-only</code> when you only need the Xcode project.</td></tr>
+        <tr><td>Output file already exists</td><td>Choose a new <code>--output</code> path. A-LEX does not overwrite existing APK/IPA files.</td></tr>
+      </tbody></table></div>
+      <div class="docs-callout"><strong>Still stuck?</strong><span>Keep the terminal open and use the timestamped log in <code>.alex/logs/</code> to capture the complete event/subprocess output. The generated project is also retained in <code>.alex/projects/</code> for inspection.</span></div>`,
+  },
+  {
+    id: 'outputs-and-logs',
+    category: 'OUTPUTS & LOGS',
+    title: 'Find the app, generated project, and logs',
+    summary: 'Artifact paths, local project/cache locations, signing, and terminal event logs.',
+    keywords: 'output apk ipa path artifact logs terminal timestamped file .alex/projects .alex/logs .alex/keystores keystore signing local privacy cache toolchains build files',
+    content: `
+      <p class="docs-lead">Successful builds print the final APK/IPA path in a highlighted completion message. Unless you pass <code>--output</code>, the APK is written to the current directory as <code>alex-&lt;APP_ID&gt;.apk</code>; the iOS IPA uses <code>alex-&lt;APP_ID&gt;.ipa</code> when generated directly on a Mac.</p>
+      <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Path</th><th>Contents</th></tr></thead><tbody>
+        <tr><td><code>.alex/projects/&lt;APP_ID&gt;/</code></td><td>Generated Android Gradle project and build output.</td></tr>
+        <tr><td><code>.alex/projects/&lt;APP_ID&gt;-ios/</code></td><td>Generated iOS Xcode project; Xcode archive/export workspace is created here for an IPA build.</td></tr>
+        <tr><td><code>.alex/keystores/</code></td><td>Local Android release keystore created and reused by this computer's builds.</td></tr>
+        <tr><td><code>.alex/logs/</code></td><td>Timestamped log files containing CLI events and subprocess output.</td></tr>
+        <tr><td><code>~/.alex/toolchains/</code></td><td>Managed JDK, Gradle, and Android SDK downloads, shared between builds from this user account.</td></tr>
+      </tbody></table></div>
+      <p>Use <code>--output "release/my-app.apk"</code> or <code>--output "release/my-app.ipa"</code> to choose a destination. The parent directory is created if needed, but the file must not already exist. Generated projects, logs, SDK caches, and signing keys remain local to the build computer.</p>`,
+  },
+];
+
 // ── Quick Search (⌘K) ───────────────────────────────────────────────────────
 async function openQuickSearch() {
   if (document.querySelector('#quick-search-modal')) return;
@@ -387,6 +587,15 @@ async function openQuickSearch() {
     { group: 'Navigate', icon: icons.apps, label: 'My Apps', meta: 'Dashboard', keywords: 'dashboard home apps', action: () => navigate('/dashboard') },
     { group: 'Navigate', icon: icons.terminal, label: 'CLI Guide', meta: 'Local APK commands', keywords: 'cli terminal commands apk', action: () => navigate('/cli') },
     { group: 'Navigate', icon: icons.book, label: 'Documentation', meta: 'Settings and troubleshooting', keywords: 'docs help settings errors', action: () => navigate('/docs') },
+    ...docsSections.map(section => ({
+      group: 'Documentation',
+      icon: icons.book,
+      label: section.title,
+      meta: `${section.category} · ${section.summary}`,
+      keywords: `${section.title} ${section.category} ${section.summary} ${section.keywords}`,
+      searchOnly: true,
+      action: () => navigate(`/docs?section=${encodeURIComponent(section.id)}`),
+    })),
     { group: 'Navigate', icon: icons.compass, label: 'Product tour', meta: '5-step walkthrough', keywords: 'tour guide help', action: () => navigate('/tour') },
     { group: 'Navigate', icon: icons.settings, label: 'Account settings', meta: state.user?.email || 'Settings', keywords: 'settings account profile', action: () => navigate('/settings') },
   ];
@@ -1873,44 +2082,122 @@ async function cliGuide() {
 
 async function docs() {
   root.innerHTML = shell(`
-    <div class="page-head"><div><h1>A-LEX documentation</h1><p>Build apps, edit settings, and find the next step when something fails.</p></div></div>
-    <section class="panel docs-panel">
-      <h2>Build an app</h2>
-      <p>Run <code>alex login</code>, then build with your app ID. Android is the default target.</p>
-      <pre><code>alex build --platform android --app-id "&lt;APP_ID&gt;"
-alex build --platform ios --app-id "&lt;APP_ID&gt;"</code></pre>
-      <p>The APK or IPA path is printed when the build finishes. Android tools are installed by the first APK build; iOS IPA signing needs macOS, Xcode, and an Apple Developer Team ID.</p>
-    </section>
-    <section class="panel docs-panel">
-      <h2>Settings and validation</h2>
-      <p>Open your app, then use <b>Splash</b>, <b>Onboarding</b>, or <b>Offline</b> to edit build settings. Save errors identify the affected field in red and show a notification with a shortcut back to it.</p>
-      <p>For JSON configuration, create a UTF-8 <code>settings.json</code> file and run:</p>
-      <pre><code>alex configure --app-id "&lt;APP_ID&gt;" --file "settings.json"</code></pre>
-      <p>Use valid JSON: double-quoted keys and strings, no comments or trailing commas. Colors use <code>#RRGGBB</code>; booleans are <code>true</code> or <code>false</code>. See the repository README's settings reference for every supported field, range, and default.</p>
-    </section>
-    <section class="panel docs-panel">
-      <h2>Common build problems</h2>
-      <ul>
-        <li><b>Website not verified:</b> open the app's Verification tab, publish the verification file at the website root, then check again.</li>
-        <li><b>Missing splash or slide image:</b> upload the selected image in the matching Splash or Onboarding tab before building.</li>
-        <li><b>Offline source is invalid:</b> open Offline settings and check the GitHub URL, branch, folder path, or uploaded ZIP.</li>
-        <li><b>Build-tools or SDK setup:</b> rerun the build and accept the Android SDK license prompt.</li>
-        <li><b>iOS signing:</b> generate the Xcode project on any platform; create a signed IPA on macOS with Xcode and <code>ALEX_IOS_TEAM_ID</code>.</li>
-      </ul>
-    </section>
-    <section class="panel docs-panel">
-      <h2>Useful CLI commands</h2>
-      <p><code>alex docs</code> opens this guide. <code>alex --web</code> opens the dashboard. Use <code>alex apps</code> to find app IDs and <code>alex build --help</code> for build options.</p>
-    </section>
+    <div class="docs-page">
+      <header class="docs-hero">
+        <div class="docs-hero-copy">
+          <span class="docs-eyebrow">${icons.book} A-LEX DEVELOPER GUIDE</span>
+          <h1>Build with clarity.</h1>
+          <p>One place to understand the build tools, configure your app, and solve common issues.</p>
+        </div>
+        <div class="docs-search-wrap">
+          <label class="docs-search" for="docs-search-input">
+            <span aria-hidden="true">${icons.search}</span>
+            <input id="docs-search-input" type="search" placeholder="Search docs: Gradle, SDK, signing, settings…" autocomplete="off" aria-controls="docs-search-results">
+            <kbd>/</kbd>
+          </label>
+          <div class="docs-search-results" id="docs-search-results" role="listbox" aria-label="Documentation search results" hidden></div>
+          <p class="docs-search-hint">Search article titles and topics. Press Enter to open the first match.</p>
+        </div>
+      </header>
+      <div class="docs-layout">
+        <aside class="docs-sidebar" aria-label="Documentation navigation">
+          <span class="docs-sidebar-title">GUIDE CONTENTS</span>
+          <nav class="docs-nav">
+            ${docsSections.map(section => `<button type="button" class="docs-nav-link" data-doc-jump="${section.id}"><span>${esc(section.category)}</span><strong>${esc(section.title)}</strong></button>`).join('')}
+          </nav>
+          <div class="docs-sidebar-note"><span class="docs-sidebar-note-icon">${icons.terminal}</span><div><b>Prefer the terminal?</b><p>Run <code>alex docs</code> to open this guide from the CLI.</p></div></div>
+        </aside>
+        <div class="docs-content">
+          <section class="docs-overview" aria-label="Documentation overview">
+            <div><span class="docs-overview-icon">${icons.phone}</span><b>2 build targets</b><span>Android APK · iOS project/IPA</span></div>
+            <div><span class="docs-overview-icon">${icons.terminal}</span><b>Local builds</b><span>Tools and artifacts stay on your computer</span></div>
+            <div><span class="docs-overview-icon">${icons.sparkles}</span><b>Practical guidance</b><span>Versions, defaults, and fixes explained</span></div>
+          </section>
+          ${docsSections.map((section, index) => `
+            <article class="docs-article" id="docs-${section.id}" data-doc-section="${section.id}">
+              <div class="docs-article-heading">
+                <span class="docs-article-number">${String(index + 1).padStart(2, '0')}</span>
+                <div><span class="docs-kicker">${esc(section.category)}</span><h2>${esc(section.title)}</h2><p>${esc(section.summary)}</p></div>
+              </div>
+              <div class="docs-article-body">${section.content}</div>
+            </article>
+          `).join('')}
+          <footer class="docs-footer"><span>A-LEX documentation</span><span>Build locally. Keep control of your app.</span></footer>
+        </div>
+      </div>
+    </div>
   `, 'Documentation');
   wireShell();
+  const search = document.querySelector('#docs-search-input');
+  const results = document.querySelector('#docs-search-results');
+  const searchMatches = () => {
+    const query = search.value.trim().toLowerCase();
+    const matches = query
+      ? docsSections.filter(section => `${section.title} ${section.category} ${section.summary} ${section.keywords}`.toLowerCase().includes(query))
+      : [];
+    results.hidden = !query;
+    results.innerHTML = query
+      ? matches.length
+        ? matches.map((section, index) => `<button type="button" class="docs-search-result" role="option" aria-selected="${index === 0}" data-doc-result="${section.id}"><span>${esc(section.category)}</span><strong>${esc(section.title)}</strong><small>${esc(section.summary)}</small></button>`).join('')
+        : `<p class="docs-search-empty">No guide sections match “${esc(query)}”. Try a tool name such as Gradle, Xcode, or SDK.</p>`
+      : '';
+    document.querySelectorAll('[data-doc-section]').forEach(article => {
+      article.hidden = Boolean(query) && !matches.some(section => `docs-${section.id}` === article.id);
+    });
+    document.querySelectorAll('[data-doc-jump]').forEach(button => {
+      button.hidden = Boolean(query) && !matches.some(section => section.id === button.dataset.docJump);
+    });
+  };
+  const jumpToSection = (id, updateUrl = true) => {
+    const section = document.getElementById(`docs-${id}`);
+    if (!section) return;
+    search.value = '';
+    searchMatches();
+    if (updateUrl) {
+      const url = new URL(location.href);
+      url.searchParams.set('section', id);
+      history.replaceState(null, '', url.pathname + url.search);
+    }
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    section.classList.add('docs-article-arrival');
+    window.setTimeout(() => section.classList.remove('docs-article-arrival'), 1400);
+  };
+  search.addEventListener('input', searchMatches);
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      search.value = '';
+      searchMatches();
+      search.blur();
+    } else if (event.key === 'Enter') {
+      const firstMatch = results.querySelector('[data-doc-result]');
+      if (firstMatch) jumpToSection(firstMatch.dataset.docResult);
+    }
+  });
+  results.addEventListener('click', event => {
+    const result = event.target.closest('[data-doc-result]');
+    if (result) jumpToSection(result.dataset.docResult);
+  });
+  document.querySelectorAll('[data-doc-jump]').forEach(button => {
+    button.addEventListener('click', () => jumpToSection(button.dataset.docJump));
+  });
+  const requestedSection = new URLSearchParams(location.search).get('section');
+  if (requestedSection) requestAnimationFrame(() => jumpToSection(requestedSection, false));
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────
 async function settings() {
   if (!state.user) return requireAuthRedirect();
   root.innerHTML = shell(`
-    <div class="page-head"><div><h1>Settings</h1><p>Manage your A-LEX account.</p></div></div>
+    <div class="page-head"><div><h1>Settings</h1><p>Manage your A-LEX account and appearance.</p></div></div>
+    <section class="panel appearance-panel">
+      <div class="appearance-heading"><span class="appearance-icon">${icons.sparkles}</span><div><h2>Appearance</h2><p>Choose how A-LEX looks on this device.</p></div></div>
+      <div class="theme-picker" role="group" aria-label="Color theme">
+        <button type="button" class="theme-option" data-theme-choice="system" aria-pressed="false"><span class="theme-option-icon">◐</span><span><b>System</b><small>Follow your computer</small></span></button>
+        <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false"><span class="theme-option-icon">☀</span><span><b>Light</b><small>Always use light mode</small></span></button>
+        <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false"><span class="theme-option-icon">☾</span><span><b>Dark</b><small>Always use dark mode</small></span></button>
+      </div>
+      <p class="theme-preference-note" id="theme-preference-note" aria-live="polite"></p>
+    </section>
     <section class="panel">
       <h2>Account</h2>
       <p>Signed in as <b>${esc(state.user.email)}</b></p>
@@ -1919,6 +2206,20 @@ async function settings() {
     </section>
   `, 'Settings');
   wireShell();
+  const updateThemeOptions = () => {
+    document.querySelectorAll('[data-theme-choice]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.themeChoice === themePreference));
+    });
+    const mode = themePreference === 'system' ? `System preference (${systemThemeQuery.matches ? 'dark' : 'light'} right now)` : `${themePreference[0].toUpperCase()}${themePreference.slice(1)} mode`;
+    document.querySelector('#theme-preference-note').textContent = `Saved on this device · ${mode}`;
+  };
+  document.querySelectorAll('[data-theme-choice]').forEach(button => {
+    button.addEventListener('click', () => {
+      applyTheme(button.dataset.themeChoice, true);
+      updateThemeOptions();
+    });
+  });
+  updateThemeOptions();
   document.querySelector('#logout-now').onclick = signOut;
 }
 

@@ -313,6 +313,27 @@ the CLI opens the matching app settings field in the local dashboard; sign in
 if asked and press Ctrl+C in the CLI when finished. On success, the CLI prints
 the APK or IPA path in a highlighted completion message.
 
+#### Android build toolchain
+
+| Tool / component | Version | Purpose |
+| --- | --- | --- |
+| JDK (Eclipse Adoptium) | 17 | Runs Gradle and provides `keytool` for the local APK signing keystore. |
+| Gradle | 8.9 | Runs the generated build scripts and `assembleRelease` through the Gradle wrapper. |
+| Android SDK platform | API 35 | Compile-time Android APIs (`compileSdk`). |
+| Android SDK build-tools | 35.0.0 | Packages and signs the APK with tools such as AAPT2, D8, zipalign, and apksigner. |
+| Android platform-tools | Installed package | Android platform utilities installed with the required SDK components. |
+| Android Gradle Plugin | 8.7.3 | Adds Android project and packaging tasks to Gradle. |
+| Kotlin Android plugin | 2.0.21 | Compiles generated Kotlin sources. |
+
+The generated app uses `minSdk 23`, `targetSdk 34`, and Java/Kotlin JVM target
+17. API 35 is the compile SDK and does not change the app's target behavior.
+App libraries include AndroidX Core KTX 1.15.0, AppCompat 1.7.0, ViewPager2
+1.1.0, Material Components 1.12.0, Firebase Messaging 24.1.0, and Lottie
+6.6.2. These libraries are packaged into the app; they are not extra host
+tools to install. The managed JDK, Gradle, and Android SDK are cached under
+`~/.alex/toolchains/` (under your user profile on Windows). The prebuilt CLI
+does not require Rust/Cargo; Rust is used to implement A-LEX.
+
 iOS generates an Xcode project under `.alex/projects/`. On Windows or Linux,
 the command creates the project for you to open/build on a Mac. To build a
 development-signed IPA directly, run the CLI on macOS with Xcode installed,
@@ -324,6 +345,9 @@ Optionally set `--output FILE.ipa` for the IPA destination.
 The current iOS target wraps the configured live website in a basic WebView;
 Android-specific offline assets, splash/onboarding settings, and Firebase
 push setup are not applied to iOS.
+The generated iOS app uses Swift 5 and an iOS 15.0 deployment target. Xcode's
+`xcodebuild` archives and exports the IPA; a signed development IPA requires
+macOS, Xcode, and a valid Apple Developer provisioning profile.
 
 Each CLI invocation logs its events and subprocess output to a timestamped
 file in `.alex/logs/` under the current directory.
