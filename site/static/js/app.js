@@ -991,15 +991,28 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     el.innerHTML = `<section class="panel">
       <h2>Build on your computer</h2>
       ${!a.verified ? `<div class="inline-notice" style="margin:8px 0 18px"><span class="inline-notice-icon" aria-hidden="true">${icons.shieldAlert}</span><span>Verify domain ownership first — <code>alex build</code> will reject unverified apps.</span><button type="button" class="haptic-link inline-notice-link" id="go-verify-tab" style="background:transparent">Go to Verification →</button></div>` : ''}
-      <p>A-LEX sends your verified app configuration and assets to the CLI over HTTPS. The APK and signing keystore are generated and kept only on this computer.</p>
+      <p>A-LEX sends your verified app configuration and assets to the CLI over HTTPS. App builds and signing keys remain on your computer.</p>
       <ol>
         <li>Install the A-LEX CLI; its API server URL is already included.</li>
-        <li>The first CLI build automatically sets up JDK 17, Gradle 8.9, Android SDK platform 34, and build-tools 34.0.0. Review and accept the SDK license prompts.</li>
-        <li>Run <code>alex login</code>, then build:</li>
+        <li>Run <code>alex login</code>, then choose which platform to build:</li>
       </ol>
-      <div class="inline"><code class="verify-code">alex build --app-id ${esc(a.id)}</code><button type="button" class="secondary" data-copy="alex build --app-id ${esc(a.id)}">Copy command</button></div>
-      <p class="muted" style="margin-top:14px">The APK is saved in your current directory. Local project files and signing keys stay under <code>.alex/</code>.</p>
+      <div class="field"><label for="build-platform">Build target</label><select id="build-platform"><option value="android">Android APK</option><option value="ios">iOS app</option></select></div>
+      <div class="inline"><code class="verify-code" id="build-command">alex build --platform android --app-id ${esc(a.id)}</code><button type="button" class="secondary" id="copy-build-command" data-copy="alex build --platform android --app-id ${esc(a.id)}">Copy command</button></div>
+      <p class="muted" id="build-platform-help" style="margin-top:14px">Builds a signed APK. The first build installs the required Android tools after you accept the SDK license.</p>
     </section>`;
+    const target = el.querySelector('#build-platform');
+    const command = el.querySelector('#build-command');
+    const copyButton = el.querySelector('#copy-build-command');
+    const help = el.querySelector('#build-platform-help');
+    target.addEventListener('change', () => {
+      const platform = target.value;
+      const value = `alex build --platform ${platform} --app-id ${a.id}`;
+      command.textContent = value;
+      copyButton.dataset.copy = value;
+      help.textContent = platform === 'ios'
+        ? 'Generates a basic WebView Xcode project; signing an IPA requires macOS, Xcode, and Apple signing setup.'
+        : 'Builds a signed APK. The first build installs the required Android tools after you accept the SDK license.';
+    });
   }
 
   if (tab === 'Offline') {
@@ -1691,12 +1704,13 @@ async function cliGuide() {
     ['Create an app', 'alex init --url "https://example.com" --name "Example" --package com.example.site'],
     ['Verify website ownership', 'alex verify --app-id "<APP_ID>"'],
     ['Set app icon', 'alex icon --app-id "<APP_ID>" --src "logo.png"'],
-    ['Build APK locally', 'alex build --app-id "<APP_ID>"'],
+    ['Build Android APK locally', 'alex build --platform android --app-id "<APP_ID>"'],
+    ['Build iOS project/IPA', 'alex build --platform ios --app-id "<APP_ID>"'],
   ];
   root.innerHTML = shell(`
-    <div class="page-head"><div><h1>Use the A-LEX CLI</h1><p>Manage your shared apps and build APKs on your own computer.</p></div></div>
-    <section class="panel cli-intro"><h2>Set up this computer</h2><p>The CLI is preconfigured with the API server from the root <code>server.txt</code>; no URL or <code>.env</code> setup is needed. Run <code>alex register</code> or <code>alex login</code>; the CLI prompts for your email and masked password. It saves a session token, never your password.</p><p>Use <code>alex --web</code> to open this dashboard from the terminal. On the first <code>alex build</code>, the CLI downloads JDK 17, Gradle 8.9, Android SDK platform 34, and build-tools 34.0.0 if needed.</p></section>
-    <section class="panel"><h2>Common commands</h2><p>Replace <code>&lt;APP_ID&gt;</code> with an ID from <code>alex apps</code>. APKs and signing keystores remain on the computer that builds them.</p><div class="cli-command-list">${commands.map(([label, command], index) => `<article class="cli-command-card"><strong>${label}</strong><div class="cli-command-row"><pre><code>${esc(command)}</code></pre><button type="button" class="icon-btn cli-copy-btn" data-cli-copy="${index}" title="Copy command" aria-label="Copy ${esc(label)} command">${icons.copy}</button></div></article>`).join('')}</div></section>
+    <div class="page-head"><div><h1>Use the A-LEX CLI</h1><p>Manage your shared apps and build for Android or iOS on your own computer.</p></div></div>
+    <section class="panel cli-intro"><h2>Set up this computer</h2><p>The CLI is preconfigured with the API server from the root <code>server.txt</code>; no URL or <code>.env</code> setup is needed. Run <code>alex register</code> or <code>alex login</code>; the CLI prompts for your email and masked password. It saves a session token, never your password.</p><p>Use <code>alex --web</code> to open this dashboard from the terminal. Android tools are downloaded automatically on the first APK build. iOS builds generate an Xcode project; signing an IPA requires macOS, Xcode, and an Apple Developer Team ID.</p></section>
+    <section class="panel"><h2>Common commands</h2><p>Replace <code>&lt;APP_ID&gt;</code> with an ID from <code>alex apps</code>. APKs, IPAs, generated projects, and signing keys remain on the computer that builds them.</p><div class="cli-command-list">${commands.map(([label, command], index) => `<article class="cli-command-card"><strong>${label}</strong><div class="cli-command-row"><pre><code>${esc(command)}</code></pre><button type="button" class="icon-btn cli-copy-btn" data-cli-copy="${index}" title="Copy command" aria-label="Copy ${esc(label)} command">${icons.copy}</button></div></article>`).join('')}</div></section>
   `, 'CLI Guide');
   wireShell();
   document.querySelectorAll('[data-cli-copy]').forEach(button => {
@@ -1760,6 +1774,20 @@ async function boot() {
     } catch (err) {
       console.warn('[A-LEX] MSW mocking could not start:', err);
     }
+  }
+  if (!shouldMock) {
+    const pingServer = async () => {
+      if (location.pathname !== '/dashboard' || document.visibilityState !== 'visible') return;
+      try {
+        const response = await fetch('/api/health', { cache: 'no-store', credentials: 'omit' });
+        if (!response.ok) console.warn(`[A-LEX] API heartbeat failed (${response.status}).`);
+      } catch (err) {
+        console.warn('[A-LEX] API heartbeat could not reach the server:', err);
+      }
+    };
+    pingServer();
+    window.setInterval(pingServer, 2 * 60 * 1000);
+    document.addEventListener('visibilitychange', pingServer);
   }
   route();
 }

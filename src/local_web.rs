@@ -44,9 +44,11 @@ pub(super) async fn open_web() -> anyhow::Result<()> {
                 .context("could not initialize the local dashboard API client")?,
         });
     let local_url = format!("http://{address}/");
-    println!("Starting your local A-LEX dashboard at {local_url}");
-    println!("Shared account and app data remain on the A-LEX API server.");
-    println!("Press Ctrl+C to stop the local dashboard.");
+    crate::terminal::info(format!(
+        "Starting your local A-LEX dashboard at {local_url}"
+    ));
+    crate::terminal::info("Shared account and app data remain on the A-LEX API server.");
+    crate::terminal::info("Press Ctrl+C to stop the local dashboard.");
     webbrowser::open(&local_url).context("could not open the local A-LEX dashboard")?;
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

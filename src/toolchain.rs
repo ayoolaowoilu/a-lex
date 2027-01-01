@@ -19,6 +19,13 @@ const ANDROID_REPOSITORY_XML: &str = "https://dl.google.com/android/repository/r
 const GRADLE_ARCHIVE_URL: &str = "https://services.gradle.org/distributions/gradle-8.9-bin.zip";
 const GRADLE_SHA256: &str = "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab";
 const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const ANDROID_PACKAGE_PATHS: [&str; 3] = [
+    "platforms/android-35",
+    "build-tools/35.0.0",
+    "platform-tools",
+];
+const LEGACY_ANDROID_PACKAGE_FILE: &str =
+    "platform-tools\nplatforms;android-35\nbuild-tools;35.0.0\n";
 
 #[derive(Clone)]
 pub(crate) struct Toolchain {
@@ -26,7 +33,7 @@ pub(crate) struct Toolchain {
     pub gradle: PathBuf,
     pub sdk_root: PathBuf,
     pub apksigner: PathBuf,
-    java_home: PathBuf,
+    pub(super) java_home: PathBuf,
 }
 
 impl Toolchain {
@@ -35,7 +42,7 @@ impl Toolchain {
             self.java_home.join("bin"),
             self.sdk_root.join("cmdline-tools/latest/bin"),
             self.sdk_root.join("platform-tools"),
-            self.sdk_root.join("build-tools/34.0.0"),
+            self.sdk_root.join("build-tools/35.0.0"),
         ];
         if let Some(path) = env::var_os("PATH") {
             paths.extend(env::split_paths(&path));
@@ -116,6 +123,20 @@ impl OperatingSystem {
             })
     }
 
+    fn android_cli(self, sdk_root: &Path) -> PathBuf {
+        let bin = sdk_root.join("cmdline-tools").join("latest").join("bin");
+        let names = if matches!(self, Self::Windows) {
+            &["android.bat", "android.exe", "android.cmd", "android"][..]
+        } else {
+            &["android"][..]
+        };
+        names
+            .iter()
+            .map(|name| bin.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| bin.join(names[0]))
+    }
+
     fn gradle(self, gradle_home: &Path) -> PathBuf {
         gradle_home
             .join("bin")
@@ -129,7 +150,7 @@ impl OperatingSystem {
     fn apksigner(self, sdk_root: &Path) -> PathBuf {
         sdk_root
             .join("build-tools")
-            .join("34.0.0")
+            .join("35.0.0")
             .join(if matches!(self, Self::Windows) {
                 "apksigner.bat"
             } else {
@@ -175,10 +196,10 @@ impl Drop for TemporaryDirectory {
         if let Err(error) = std_fs::remove_dir_all(&self.0)
             && error.kind() != io::ErrorKind::NotFound
         {
-            eprintln!(
+            crate::terminal::warning(format!(
                 "Could not remove temporary toolchain directory {}: {error}",
                 self.0.display()
-            );
+            ));
         }
     }
 }
@@ -194,7 +215,7 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
 
     let java_home = match find_system_jdk(platform) {
         Some(java_home) => {
-            println!("Using the existing Java 17 installation.");
+            crate::terminal::info("Using the existing Java 17 installation.");
             java_home
         }
         None => {
@@ -207,7 +228,7 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
     let gradle_home = install_root.join("gradle-8.9");
     let gradle = match find_system_gradle(platform, &java_home) {
         Some(gradle) => {
-            println!("Using the existing Gradle installation.");
+            crate::terminal::info("Using the existing Gradle installation.");
             gradle
         }
         None => {
@@ -221,10 +242,10 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
         find_system_sdk(&home, platform, &managed_sdk).unwrap_or_else(|| managed_sdk.clone());
     async_fs::create_dir_all(&sdk_root).await?;
     let sdkmanager = platform.sdkmanager(&sdk_root);
-    let android_packages_present = sdk_root.join("platforms/android-34/android.jar").is_file()
-        && sdk_root.join("build-tools/34.0.0").is_dir()
-        && platform.apksigner(&sdk_root).is_file();
-    if !android_packages_present && !sdkmanager.is_file() {
+    let android_cli = platform.android_cli(&sdk_root);
+    let android_packages_present =
+        android_sdk_packages_present(&sdk_root, &platform.apksigner(&sdk_root));
+    if !android_packages_present && !sdkmanager.is_file() && !android_cli.is_file() {
         install_command_line_tools(&client, platform, &install_root, &sdk_root).await?;
     }
 
@@ -236,7 +257,7 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
         apksigner: platform.apksigner(&sdk_root),
         java_home,
     };
-    ensure_android_packages(&toolchain, &sdkmanager).await?;
+    ensure_android_packages(&toolchain, &sdkmanager, &android_cli).await?;
     Ok(toolchain)
 }
 
@@ -359,11 +380,11 @@ async fn ensure_jdk(
 ) -> anyhow::Result<()> {
     let java = platform.executable(java_home, "java");
     if java.is_file() && platform.executable(java_home, "keytool").is_file() && java_is_17(&java) {
-        println!("Using the cached JDK 17 installation.");
+        crate::terminal::info("Using the cached JDK 17 installation.");
         return Ok(());
     }
 
-    println!("Preparing JDK 17 (one-time download)...");
+    crate::terminal::info("Preparing JDK 17 (one-time download)...");
     if async_fs::try_exists(java_home).await? {
         async_fs::remove_dir_all(java_home).await?;
     }
@@ -444,11 +465,11 @@ async fn ensure_gradle(
 ) -> anyhow::Result<()> {
     let gradle = OperatingSystem::current()?.gradle(gradle_home);
     if gradle.is_file() && gradle_is_usable(&gradle, java_home) {
-        println!("Using the cached Gradle 8.9 installation.");
+        crate::terminal::info("Using the cached Gradle 8.9 installation.");
         return Ok(());
     }
 
-    println!("Preparing Gradle 8.9 (one-time download)...");
+    crate::terminal::info("Preparing Gradle 8.9 (one-time download)...");
     if async_fs::try_exists(gradle_home).await? {
         async_fs::remove_dir_all(gradle_home).await?;
     }
@@ -487,7 +508,7 @@ async fn install_command_line_tools(
     install_root: &Path,
     sdk_root: &Path,
 ) -> anyhow::Result<()> {
-    println!("Preparing Android command-line tools (one-time download)...");
+    crate::terminal::info("Preparing Android command-line tools (one-time download)...");
     let response = client
         .get(ANDROID_REPOSITORY_XML)
         .timeout(Duration::from_secs(60))
@@ -688,7 +709,7 @@ async fn download_verified(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("toolchain archive");
-    println!("Downloading {download_name}...");
+    crate::terminal::info(format!("Downloading {download_name}..."));
     let mut response = client
         .get(url)
         .timeout(Duration::from_secs(30 * 60))
@@ -816,11 +837,13 @@ fn find_jdk_home(directory: &Path, depth: usize) -> Option<PathBuf> {
     None
 }
 
-async fn ensure_android_packages(toolchain: &Toolchain, sdkmanager: &Path) -> anyhow::Result<()> {
-    let platform = toolchain.sdk_root.join("platforms/android-34/android.jar");
-    let build_tools = toolchain.sdk_root.join("build-tools/34.0.0");
-    if platform.is_file() && build_tools.is_dir() && toolchain.apksigner.is_file() {
-        println!("Using cached Android SDK platform 34 and build-tools 34.0.0.");
+async fn ensure_android_packages(
+    toolchain: &Toolchain,
+    sdkmanager: &Path,
+    android_cli: &Path,
+) -> anyhow::Result<()> {
+    if android_packages_present(toolchain) {
+        crate::terminal::info("Using cached Android SDK platform 35 and build-tools 35.0.0.");
         return Ok(());
     }
     if !std::io::stdin().is_terminal() {
@@ -829,34 +852,103 @@ async fn ensure_android_packages(toolchain: &Toolchain, sdkmanager: &Path) -> an
         );
     }
 
-    println!(
-        "The first APK build needs Android SDK platform 34 and build-tools 34.0.0. \
-         The Android SDK license will be shown for your explicit acceptance."
+    crate::terminal::info(
+        "The first APK build needs Android SDK platform 35 and build-tools 35.0.0. \
+         The Android SDK license will be shown for your explicit acceptance.",
     );
-    run_sdkmanager(
-        toolchain,
-        sdkmanager,
-        &[
-            format!("--sdk_root={}", toolchain.sdk_root.display()),
-            "--licenses".into(),
-        ],
-    )
-    .await
-    .context("Android SDK license review was not completed")?;
-    run_sdkmanager(
-        toolchain,
-        sdkmanager,
-        &[
-            format!("--sdk_root={}", toolchain.sdk_root.display()),
-            "platform-tools".into(),
-            "platforms;android-34".into(),
-            "build-tools;34.0.0".into(),
-        ],
-    )
-    .await
-    .context("could not install Android SDK platform 34 and build-tools 34.0.0")?;
-    if !platform.is_file() || !build_tools.is_dir() || !toolchain.apksigner.is_file() {
+    if android_cli.is_file() {
+        let mut args = vec![
+            format!("--sdk={}", toolchain.sdk_root.display()),
+            "sdk".into(),
+            "install".into(),
+        ];
+        args.extend(
+            ANDROID_PACKAGE_PATHS
+                .iter()
+                .map(|package| (*package).to_owned()),
+        );
+        run_android_cli(toolchain, android_cli, &args)
+            .await
+            .context("could not install Android SDK platform 35 and build-tools 35.0.0")?;
+    } else {
+        run_sdkmanager(
+            toolchain,
+            sdkmanager,
+            &[
+                format!("--sdk_root={}", toolchain.sdk_root.display()),
+                "--licenses".into(),
+            ],
+        )
+        .await
+        .context("Android SDK license review was not completed")?;
+        let package_file = toolchain.sdk_root.join("alex-sdk-packages.txt");
+        async_fs::write(&package_file, LEGACY_ANDROID_PACKAGE_FILE)
+            .await
+            .context("could not prepare the Android SDK package list")?;
+        let install_result = run_sdkmanager(
+            toolchain,
+            sdkmanager,
+            &[
+                format!("--sdk_root={}", toolchain.sdk_root.display()),
+                format!("--package_file={}", package_file.display()),
+            ],
+        )
+        .await;
+        if let Err(error) = async_fs::remove_file(&package_file).await {
+            if install_result.is_ok() || error.kind() != std::io::ErrorKind::NotFound {
+                return Err(error)
+                    .context("could not remove the temporary Android SDK package list");
+            }
+        }
+        install_result
+            .context("could not install Android SDK platform 35 and build-tools 35.0.0")?;
+    }
+    if !android_packages_present(toolchain) {
         anyhow::bail!("Android SDK installation finished without all required build components");
+    }
+    Ok(())
+}
+
+fn android_packages_present(toolchain: &Toolchain) -> bool {
+    android_sdk_packages_present(&toolchain.sdk_root, &toolchain.apksigner)
+}
+
+fn android_sdk_packages_present(sdk_root: &Path, apksigner: &Path) -> bool {
+    let build_tools = sdk_root.join("build-tools/35.0.0");
+    let executable = |name: &str| {
+        if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
+        }
+    };
+    sdk_root.join("platforms/android-35/android.jar").is_file()
+        && sdk_root
+            .join("platform-tools")
+            .join(executable("adb"))
+            .is_file()
+        && build_tools.join(executable("aapt2")).is_file()
+        && build_tools.join(executable("zipalign")).is_file()
+        && apksigner.is_file()
+}
+
+async fn run_android_cli(
+    toolchain: &Toolchain,
+    android_cli: &Path,
+    args: &[String],
+) -> anyhow::Result<()> {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.arg("/C").arg(android_cli);
+        command
+    } else {
+        Command::new(android_cli)
+    };
+    command.args(args);
+    toolchain.configure_command(&mut command)?;
+    let status = crate::terminal::run_logged_command(command, "Android SDK installer").await?;
+    if !status.success() {
+        anyhow::bail!("Android CLI exited with status {status}");
     }
     Ok(())
 }
@@ -875,10 +967,7 @@ async fn run_sdkmanager(
     };
     command.args(args);
     toolchain.configure_command(&mut command)?;
-    let status = command
-        .status()
-        .await
-        .context("could not start Android SDK manager")?;
+    let status = crate::terminal::run_logged_command(command, "Android SDK manager").await?;
     if !status.success() {
         anyhow::bail!("Android SDK manager exited with status {status}");
     }
@@ -888,6 +977,64 @@ async fn run_sdkmanager(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modern_android_sdk_package_paths_use_slashes() {
+        assert_eq!(
+            ANDROID_PACKAGE_PATHS,
+            [
+                "platforms/android-35",
+                "build-tools/35.0.0",
+                "platform-tools"
+            ]
+        );
+        assert!(LEGACY_ANDROID_PACKAGE_FILE.contains("platforms;android-35"));
+    }
+
+    #[test]
+    fn incomplete_android_sdk_install_is_not_treated_as_ready() {
+        let root = temporary_directory(&env::temp_dir(), "android-sdk-check").unwrap();
+        let sdk = root.join("sdk");
+        let build_tools = sdk.join("build-tools/35.0.0");
+        let platform = sdk.join("platforms/android-35");
+        let platform_tools = sdk.join("platform-tools");
+        std_fs::create_dir_all(&build_tools).unwrap();
+        std_fs::create_dir_all(&platform).unwrap();
+        std_fs::create_dir_all(&platform_tools).unwrap();
+        for path in [
+            platform.join("android.jar"),
+            platform_tools.join(executable_name("adb")),
+            build_tools.join(executable_name("aapt2")),
+            build_tools.join(executable_name("zipalign")),
+            build_tools.join(if cfg!(windows) {
+                "apksigner.bat"
+            } else {
+                "apksigner"
+            }),
+        ] {
+            File::create(path).unwrap();
+        }
+        let toolchain = Toolchain {
+            keytool: root.join("keytool"),
+            gradle: root.join("gradle"),
+            sdk_root: sdk,
+            apksigner: build_tools.join(if cfg!(windows) {
+                "apksigner.bat"
+            } else {
+                "apksigner"
+            }),
+            java_home: root.join("java"),
+        };
+        assert!(android_packages_present(&toolchain));
+        std_fs::remove_file(
+            toolchain
+                .sdk_root
+                .join("platform-tools")
+                .join(executable_name("adb")),
+        )
+        .unwrap();
+        assert!(!android_packages_present(&toolchain));
+    }
 
     #[test]
     fn command_line_tools_select_matching_platform_archive_and_checksum() {
@@ -959,5 +1106,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(find_jdk_home(&root, 0), Some(jdk));
+    }
+
+    fn executable_name(name: &str) -> String {
+        if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
+        }
     }
 }

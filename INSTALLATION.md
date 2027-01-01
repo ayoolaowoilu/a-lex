@@ -67,19 +67,33 @@ uses the configured shared HTTPS API for account and app data; the server does
 not host the dashboard. Keep the CLI running while using it and press Ctrl+C
 to stop the local server.
 
-No manual Java, Gradle, or Android SDK setup is needed. On the first
-`alex build`, A-LEX reuses compatible tools if available or downloads JDK 17,
-Gradle 8.9, Android SDK platform 34, and build-tools 34.0.0 under the user's
-home directory. The SDK manager displays Google's license terms for explicit
-acceptance. This first setup needs an interactive terminal, internet access,
-and substantial free disk space; later builds reuse the installed tools. The
-CLI displays download progress for build inputs and toolchain archives. On
-Windows, allow network access if your firewall prompts; the CLI does not change
-PowerShell execution policy or firewall settings.
+No manual Java, Gradle, or Android SDK setup is needed. On the first Android
+build, A-LEX reuses compatible tools if available or downloads JDK 17, Gradle
+8.9, Android SDK platform 35, and build-tools 35.0.0 under the user's home
+directory. The Android SDK CLI presents Google's license for explicit
+acceptance during installation. This setup needs an interactive terminal,
+internet access, and substantial free disk space; later builds reuse the
+installed tools. On Windows, allow network access if your firewall prompts;
+the CLI does not change PowerShell execution policy or firewall settings.
 
-Sign in with `alex login`, then run `alex build --app-id "<APP_ID>"`. The APK
-is saved in the current directory; the generated project and signing keystore
-remain under `.alex/`. No APK is uploaded to the server.
+Sign in with `alex login`, then choose the target:
+
+```sh
+alex build --app-id "<APP_ID>" --platform android
+alex build --app-id "<APP_ID>" --platform ios
+```
+
+Android remains the default. iOS builds generate an Xcode project under
+`.alex/projects/`. Windows and Linux can generate the project, but compiling
+and signing an IPA requires macOS, Xcode, an Apple Developer account, and
+`ALEX_IOS_TEAM_ID` set to the 10-character Team ID. Add `--project-only` to
+generate without building an IPA. APKs, IPAs, generated projects, and signing
+keys stay on the computer that builds them; no app binary is uploaded.
+The current iOS target is a basic WebView of the configured live site and does
+not yet apply Android-specific offline, splash/onboarding, or Firebase settings.
+
+Each command writes a timestamped event log, including subprocess output, to
+`.alex/logs/` in the current directory. These logs do not include passwords.
 
 The build-input API requires an HTTPS public origin and secure session cookies.
 Set `ALEX_PUBLIC_URL=https://...` and `ALEX_COOKIE_SECURE=true` in the server
@@ -95,4 +109,5 @@ build-input response and are not written into the local project.
 - **Download checksum fails:** do not run the binary. Retry later or download the binary and `SHA256SUMS.txt` from the same release.
 - **CLI cannot connect:** ensure the configured API is online. The release URL is embedded from the repository-root `server.txt`; changing it requires a rebuilt release.
 - **Build-input request is rejected:** configure the server's HTTPS public URL and secure cookie setting, then verify the website from the dashboard.
-- **Toolchain setup fails:** check that the first build is running in an interactive terminal, you have internet access and free disk space, and you accepted the Android SDK license prompts. A-LEX keeps its managed tools under `~/.alex/toolchains/` (under your user profile on Windows).
+- **Toolchain setup fails:** check that the first Android build is running in an interactive terminal, you have internet access and free disk space, and you accepted the Android SDK license prompt. A-LEX keeps its managed tools under `~/.alex/toolchains/` (under your user profile on Windows).
+- **iOS IPA build fails:** an IPA can only be built on a Mac with Xcode installed and signed in to an Apple Developer account. Set `ALEX_IOS_TEAM_ID`; on Windows, build the generated project later on a Mac.

@@ -11,29 +11,37 @@ const MAX_BUILD_INPUT_BYTES: u64 = 100 * 1024 * 1024;
 const LEGACY_KEYSTORE_PASSWORD: &str = "alex2026";
 
 #[derive(Deserialize)]
-struct BuildMetadata {
-    name: String,
-    package: String,
-    url: String,
-    config_json: Value,
-    github_token: Option<String>,
+pub(super) struct BuildMetadata {
+    pub(super) name: String,
+    pub(super) package: String,
+    pub(super) url: String,
+    pub(super) config_json: Value,
+    pub(super) github_token: Option<String>,
 }
 
-struct BuildInputs {
-    metadata: BuildMetadata,
-    files: HashMap<String, Vec<u8>>,
+pub(super) struct BuildInputs {
+    pub(super) metadata: BuildMetadata,
+    pub(super) files: HashMap<String, Vec<u8>>,
 }
 
 pub(super) async fn build(
     app_id: &str,
     archive: Vec<u8>,
     output: Option<PathBuf>,
+    platform: BuildPlatform,
+    project_only: bool,
 ) -> anyhow::Result<()> {
     validate_app_id(app_id)?;
     let inputs = tokio::task::spawn_blocking(move || parse_build_inputs(&archive))
         .await
         .context("build input extraction task failed")??;
     validate_metadata(&inputs.metadata)?;
+    if platform == BuildPlatform::Ios {
+        return crate::local_ios::build(app_id, &inputs, output, project_only).await;
+    }
+    if project_only {
+        anyhow::bail!("--project-only is available only with --platform ios");
+    }
     let current_dir = env::current_dir()?;
     let output = output.unwrap_or_else(|| PathBuf::from(format!("alex-{app_id}.apk")));
     if output.extension().and_then(|extension| extension.to_str()) != Some("apk") {
@@ -100,7 +108,7 @@ pub(super) async fn build(
     let keystore_password =
         load_or_create_keystore_password(&keystore, &keystore_password_file).await?;
     if !fs::try_exists(&keystore).await? {
-        println!("Creating local signing keystore...");
+        terminal::info("Creating local signing keystore...");
         run_command(
             &toolchain.keytool,
             &[
@@ -131,17 +139,17 @@ pub(super) async fn build(
         .context("keytool failed while generating the local signing keystore")?;
     }
 
-    println!("Generating Gradle wrapper...");
+    terminal::info("Generating Gradle wrapper...");
     run_command(
         &toolchain.gradle,
         &["wrapper", "--gradle-version", "8.9"],
         Some(&project),
         &toolchain,
-        None,
+        Some(("ALEX_KEYSTORE_PASSWORD", &keystore_password)),
     )
     .await
     .context("could not generate the Gradle wrapper")?;
-    println!("Building and signing the APK locally...");
+    terminal::info("Building and signing the APK locally...");
     let wrapper = if cfg!(windows) {
         "gradlew.bat"
     } else {
@@ -173,11 +181,11 @@ pub(super) async fn build(
         .with_context(|| format!("could not create APK at {}", output.display()))?;
     let mut source = fs::File::open(&generated).await?;
     copy(&mut source, &mut destination).await?;
-    println!("APK saved locally to {}.", output.display());
-    println!(
+    terminal::info(format!("APK saved locally to {}.", output.display()));
+    terminal::info(format!(
         "Generated project and signing keystore remain on this computer under {}.",
         root.display()
-    );
+    ));
     Ok(())
 }
 
@@ -379,7 +387,7 @@ async fn prepare_offline_site(inputs: &BuildInputs, project: &FsPath) -> anyhow:
                 .and_then(Value::as_str)
                 .filter(|branch| !branch.trim().is_empty())
                 .unwrap_or("main");
-            println!("Fetching offline website from GitHub...");
+            terminal::info("Fetching offline website from GitHub...");
             let archive = offline_utils::fetch_github_archive(
                 repository,
                 branch,
@@ -443,29 +451,22 @@ async fn run_command(
     toolchain: &toolchain::Toolchain,
     environment: Option<(&str, &str)>,
 ) -> anyhow::Result<()> {
-    let status = if cfg!(windows) {
+    let mut command = if cfg!(windows) {
         let mut command = Command::new("cmd");
-        command.arg("/C").arg(program).args(args);
-        if let Some(cwd) = cwd {
-            command.current_dir(cwd);
-        }
-        if let Some((key, value)) = environment {
-            command.env(key, value);
-        }
-        toolchain.configure_command(&mut command)?;
-        command.status().await?
+        command.arg("/C").arg(program);
+        command
     } else {
-        let mut command = Command::new(program);
-        command.args(args);
-        if let Some(cwd) = cwd {
-            command.current_dir(cwd);
-        }
-        if let Some((key, value)) = environment {
-            command.env(key, value);
-        }
-        toolchain.configure_command(&mut command)?;
-        command.status().await?
+        Command::new(program)
     };
+    command.args(args);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    if let Some((key, value)) = environment {
+        command.env(key, value);
+    }
+    toolchain.configure_command(&mut command)?;
+    let status = terminal::run_logged_command(command, &program.display().to_string()).await?;
     if !status.success() {
         anyhow::bail!("{} exited with status {status}", program.display());
     }
@@ -570,6 +571,49 @@ mod tests {
 
         assert_eq!(first, second);
         assert_ne!(first, LEGACY_KEYSTORE_PASSWORD);
+        fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn wrapper_generation_receives_the_keystore_password() {
+        let directory = temp_path("gradle-password-env");
+        fs::create_dir_all(&directory).await.unwrap();
+        let script = directory.join(if cfg!(windows) {
+            "gradle.bat"
+        } else {
+            "gradle.sh"
+        });
+        let contents = if cfg!(windows) {
+            "@echo off\r\nif \"%ALEX_KEYSTORE_PASSWORD%\"==\"test-password\" exit /b 0\r\nexit /b 1\r\n"
+        } else {
+            "#!/bin/sh\n[ \"$ALEX_KEYSTORE_PASSWORD\" = \"test-password\" ]\n"
+        };
+        fs::write(&script, contents).await.unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&script).await.unwrap().permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&script, permissions).await.unwrap();
+        }
+        let toolchain = toolchain::Toolchain {
+            keytool: directory.join("keytool"),
+            gradle: script.clone(),
+            sdk_root: directory.join("sdk"),
+            apksigner: directory.join("apksigner"),
+            java_home: directory.join("jdk"),
+        };
+
+        run_command(
+            &script,
+            &[],
+            None,
+            &toolchain,
+            Some(("ALEX_KEYSTORE_PASSWORD", "test-password")),
+        )
+        .await
+        .unwrap();
+
         fs::remove_dir_all(directory).await.unwrap();
     }
 }

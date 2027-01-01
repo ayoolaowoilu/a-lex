@@ -12,11 +12,12 @@
 </p>
 
 
-A-LEX turns an existing website into a customizable Android app. Use the CLI
-to open a dashboard served locally on your computer, manage shared app details,
-icons, splash screens, onboarding, notifications, and offline behavior, then
-build a signed APK locally. The shared server provides the API only; APKs and
-signing keys stay on your computer.
+A-LEX builds customizable Android apps from existing websites and can generate
+a basic iOS website-wrapper app. Use the CLI to open a dashboard served locally
+on your computer, manage shared app details, icons, splash screens, onboarding,
+notifications, and offline behavior, then build a signed APK locally or
+generate an Xcode project and signed IPA on a Mac. The shared server provides
+the API only; app builds and signing keys stay on your computer.
 
 ##  Install
 
@@ -62,7 +63,7 @@ command for its options, for example `alex build --help`.
 | `alex upload-media --app-id ID --name NAME --src FILE` | Upload splash or onboarding artwork. |
 | `alex upload-offline-site --app-id ID --src ZIP` | Upload a zipped offline website. |
 | `alex upload-firebase --app-id ID --src FILE` | Upload `google-services.json`. |
-| `alex build --app-id ID [--output FILE.apk]` | Build a signed APK locally. |
+| `alex build --app-id ID [--platform android|ios] [--output FILE]` | Build an APK or generate/build an iOS app locally. |
 
 ### 🔐 Sign in
 
@@ -203,19 +204,33 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
 You can also change the icon, splash screen, onboarding slides, notifications,
 and offline behavior in the app's browser interface.
 
-### 📦 Build an APK
+### 📦 Build for Android or iOS
 
 ```sh
-alex build --app-id "<APP_ID>"
-alex build --app-id "<APP_ID>" --output "my-app.apk"
+alex build --app-id "<APP_ID>" --platform android
+alex build --app-id "<APP_ID>" --platform android --output "my-app.apk"
+alex build --app-id "<APP_ID>" --platform ios
 ```
 
-The app must be verified before building. The APK is saved in the current
+Android is the default platform if `--platform` is omitted. The app must be
+verified before building. Android produces a signed APK in the current
 directory; generated project files and signing keys stay on that computer.
-The first build automatically downloads JDK 17, Gradle 8.9, Android SDK
-platform 34, and build-tools 34.0.0 if they are not already installed. Review
-and accept the Android SDK license prompts. This setup needs an interactive
-terminal, internet access, and free disk space; later builds reuse the tools.
+On the first Android build, A-LEX downloads JDK 17, Gradle 8.9, Android SDK
+platform 35, and build-tools 35.0.0 when needed. Review and accept the SDK
+license prompt in the terminal.
+
+iOS generates an Xcode project under `.alex/projects/`. On Windows or Linux,
+the command creates the project for you to open/build on a Mac. To build a
+signed IPA directly, run the CLI on macOS with Xcode installed, sign in to your
+Apple Developer account, and set `ALEX_IOS_TEAM_ID` to your 10-character Team
+ID. Use `--project-only` to generate the project without creating an IPA.
+Optionally set `--output FILE.ipa` for the IPA destination.
+The current iOS target wraps the configured live website in a basic WebView;
+Android-specific offline assets, splash/onboarding settings, and Firebase
+push setup are not applied to iOS.
+
+Each CLI invocation logs its events and subprocess output to a timestamped
+file in `.alex/logs/` under the current directory.
 
 Intel macOS and Linux ARM are not currently supported.
 

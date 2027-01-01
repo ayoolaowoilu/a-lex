@@ -198,6 +198,7 @@ async fn migrate(db: &MySqlPool) -> anyhow::Result<()> {
 
 async fn serve(state: AppState) -> anyhow::Result<()> {
     let app = Router::new()
+        .route("/api/health", get(health))
         .route("/api/register", post(register))
         .route("/api/login", post(login))
         .route("/api/logout", post(logout))
@@ -233,6 +234,10 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
     println!("A-LEX shared API: http://{address}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+async fn health() -> impl IntoResponse {
+    Json(json!({"status":"ok"}))
 }
 
 async fn api_not_found() -> impl IntoResponse {
@@ -1074,6 +1079,12 @@ async fn upload_firebase(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn health_endpoint_does_not_require_database_state() {
+        let response = health().await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
 
     #[test]
     fn build_input_downloads_require_https_and_secure_cookies() {

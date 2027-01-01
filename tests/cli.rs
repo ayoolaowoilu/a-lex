@@ -44,3 +44,18 @@ fn build_requires_an_app_id() {
     let error = String::from_utf8(output.stderr).expect("CLI error should be valid UTF-8");
     assert!(error.contains("--app-id"));
 }
+
+#[test]
+fn build_help_exposes_android_and_ios_target_options() {
+    let output = Command::new(env!("CARGO_BIN_EXE_alex"))
+        .args(["build", "--help"])
+        .output()
+        .expect("alex build --help should run");
+
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).expect("CLI help should be valid UTF-8");
+    assert!(help.contains("--platform"));
+    assert!(help.contains("android"));
+    assert!(help.contains("ios"));
+    assert!(help.contains("--project-only"));
+}

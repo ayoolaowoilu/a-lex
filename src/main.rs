@@ -1,5 +1,5 @@
 use anyhow::{Context, anyhow};
-use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ mod cli;
 mod cli_config;
 mod cli_remote;
 mod local_build;
+mod local_ios;
 mod local_web;
 mod offline_utils;
 mod project_generation;
@@ -35,19 +36,34 @@ async fn main() -> anyhow::Result<()> {
         }
         Err(error) => error.exit(),
     };
-    if cli.web {
+    let action = if cli.web {
+        "web"
+    } else {
+        cli.command
+            .as_ref()
+            .map(CommandLine::name)
+            .unwrap_or("help")
+    };
+    terminal::begin_session(action);
+    let result = if cli.web {
         if cli.command.is_some() {
-            anyhow::bail!("`--web` cannot be combined with a CLI command");
+            Err(anyhow!("`--web` cannot be combined with a CLI command"))
+        } else {
+            local_web::open_web().await
         }
-        return local_web::open_web().await;
-    }
-    let Some(command) = cli.command else {
+    } else if let Some(command) = cli.command {
+        cli_remote::execute(command).await
+    } else {
         print_cli_banner();
         Cli::command().print_help()?;
         println!();
-        return Ok(());
+        Ok(())
     };
-    cli_remote::execute(command).await
+    match &result {
+        Ok(()) => terminal::record_event(&format!("Command completed: alex {action}")),
+        Err(error) => terminal::record_event(&format!("Command failed: alex {action}: {error:#}")),
+    }
+    result
 }
 
 fn is_root_help_invocation(arguments: &[String]) -> bool {

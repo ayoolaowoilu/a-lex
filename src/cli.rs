@@ -4,7 +4,7 @@ use super::*;
 #[command(
     name = "alex",
     version,
-    about = "Turn websites into signed Android apps"
+    about = "Turn websites into native Android and iOS apps"
 )]
 pub(super) struct Cli {
     #[command(subcommand)]
@@ -34,8 +34,12 @@ pub(super) enum CommandLine {
     Build {
         #[arg(long)]
         app_id: String,
-        #[arg(long)]
+        #[arg(long, help = "Save the APK or IPA to this path")]
         output: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = BuildPlatform::Android)]
+        platform: BuildPlatform,
+        #[arg(long, help = "Generate the iOS Xcode project without building an IPA")]
+        project_only: bool,
     },
     Icon {
         #[arg(long)]
@@ -69,6 +73,32 @@ pub(super) enum CommandLine {
         #[arg(long)]
         src: PathBuf,
     },
+}
+
+impl CommandLine {
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            Self::Register => "register",
+            Self::Login => "login",
+            Self::Logout => "logout",
+            Self::Apps => "apps",
+            Self::Init { .. } => "init",
+            Self::Verify { .. } => "verify",
+            Self::Build { .. } => "build",
+            Self::Icon { .. } => "icon",
+            Self::Configure { .. } => "configure",
+            Self::UploadMedia { .. } => "upload-media",
+            Self::UploadOfflineSite { .. } => "upload-offline-site",
+            Self::UploadFirebase { .. } => "upload-firebase",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub(super) enum BuildPlatform {
+    #[default]
+    Android,
+    Ios,
 }
 
 pub(super) fn print_cli_banner() {

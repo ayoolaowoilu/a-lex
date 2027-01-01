@@ -91,11 +91,11 @@ impl RemoteCli {
             .and_then(Value::as_array)
             .ok_or_else(|| anyhow!("A-LEX response did not contain an app list"))?;
         if apps.is_empty() {
-            println!("No apps found. Create one with `alex init`.");
+            terminal::info("No apps found. Create one with `alex init`.");
             return Ok(());
         }
         for app in apps {
-            println!(
+            terminal::info(format!(
                 "{}  {}  [{}]  {}",
                 value_string(app, "id"),
                 value_string(app, "name"),
@@ -105,7 +105,7 @@ impl RemoteCli {
                     "not verified"
                 },
                 value_string(app, "url")
-            );
+            ));
         }
         Ok(())
     }
@@ -144,13 +144,13 @@ impl RemoteCli {
             );
         }
         tokio::fs::write(&output, bytes).await?;
-        println!("Created app {app_id}.");
-        println!("Verification file saved to {}.", output.display());
-        println!(
+        terminal::info(format!("Created app {app_id}."));
+        terminal::info(format!("Verification file saved to {}.", output.display()));
+        terminal::info(format!(
             "Upload that file unchanged to the root of {url}, then run `alex verify --app-id {app_id}`."
-        );
+        ));
         if let Some(warning) = created.get("metadata_warning").and_then(Value::as_str) {
-            eprintln!("Website defaults warning: {warning}");
+            terminal::warning(format!("Website defaults warning: {warning}"));
         }
         Ok(())
     }
@@ -172,7 +172,7 @@ impl RemoteCli {
                 "website ownership was not verified; check that the verification file is publicly available at the exact URL"
             );
         }
-        println!("Website ownership verified for {app_id}.");
+        terminal::info(format!("Website ownership verified for {app_id}."));
         Ok(())
     }
 
@@ -209,7 +209,7 @@ impl RemoteCli {
             .await
             .context("could not update app configuration")?;
         ensure_success(response).await?;
-        println!("Updated configuration for {app_id}.");
+        terminal::info(format!("Updated configuration for {app_id}."));
         Ok(())
     }
 
@@ -236,9 +236,15 @@ impl RemoteCli {
         Ok(())
     }
 
-    async fn build(&self, app_id: &str, output: Option<PathBuf>) -> anyhow::Result<()> {
+    async fn build(
+        &self,
+        app_id: &str,
+        output: Option<PathBuf>,
+        platform: BuildPlatform,
+        project_only: bool,
+    ) -> anyhow::Result<()> {
         validate_id(app_id)?;
-        println!("Downloading app configuration and assets over HTTPS...");
+        terminal::info("Downloading app configuration and assets over HTTPS...");
         let response = self
             .request(Method::GET, &format!("apps/{app_id}/build-inputs"))?
             .send()
@@ -255,7 +261,7 @@ impl RemoteCli {
             archive.extend_from_slice(&chunk);
         }
         progress.finish();
-        local_build::build(app_id, archive, output).await
+        local_build::build(app_id, archive, output, platform, project_only).await
     }
 }
 
@@ -279,13 +285,18 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
         CommandLine::Apps => client.list_apps().await,
         CommandLine::Init { url, name, package } => client.create_app(&url, &name, &package).await,
         CommandLine::Verify { app_id } => client.verify_app(&app_id).await,
-        CommandLine::Build { app_id, output } => client.build(&app_id, output).await,
+        CommandLine::Build {
+            app_id,
+            output,
+            platform,
+            project_only,
+        } => client.build(&app_id, output, platform, project_only).await,
         CommandLine::Icon { app_id, src } => {
             validate_id(&app_id)?;
             client
                 .upload_file(&format!("apps/{app_id}/icon"), "icon", &src)
                 .await?;
-            println!("Icon uploaded for {app_id}.");
+            terminal::info(format!("Icon uploaded for {app_id}."));
             Ok(())
         }
         CommandLine::Configure { app_id, file } => client.configure(&app_id, &file).await,
@@ -295,7 +306,7 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
             client
                 .upload_file(&format!("apps/{app_id}/media/{name}"), "image", &src)
                 .await?;
-            println!("Uploaded {name} for {app_id}.");
+            terminal::info(format!("Uploaded {name} for {app_id}."));
             Ok(())
         }
         CommandLine::UploadOfflineSite { app_id, src } => {
@@ -303,7 +314,7 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
             client
                 .upload_file(&format!("apps/{app_id}/offline-site"), "site", &src)
                 .await?;
-            println!("Offline site uploaded for {app_id}.");
+            terminal::info(format!("Offline site uploaded for {app_id}."));
             Ok(())
         }
         CommandLine::UploadFirebase { app_id, src } => {
@@ -311,7 +322,7 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
             client
                 .upload_file(&format!("apps/{app_id}/firebase"), "firebase", &src)
                 .await?;
-            println!("Firebase configuration uploaded for {app_id}.");
+            terminal::info(format!("Firebase configuration uploaded for {app_id}."));
             Ok(())
         }
     }
@@ -338,8 +349,8 @@ async fn login_interactively() -> anyhow::Result<()> {
         server_url: base_url.to_string(),
         cookie,
     })?;
-    println!("Signed in as {email}.");
-    println!("Your password was not saved. Run `alex logout` to clear this session.");
+    terminal::info(format!("Signed in as {email}."));
+    terminal::info("Your password was not saved. Run `alex logout` to clear this session.");
     Ok(())
 }
 
@@ -358,13 +369,13 @@ async fn register_account() -> anyhow::Result<()> {
         server_url: base_url.to_string(),
         cookie,
     })?;
-    println!("Account created and signed in as {email}.");
+    terminal::info(format!("Account created and signed in as {email}."));
     Ok(())
 }
 
 async fn logout() -> anyhow::Result<()> {
     let Some(session) = cli_config::load_session_optional()? else {
-        println!("No saved A-LEX login.");
+        terminal::info("No saved A-LEX login.");
         return Ok(());
     };
     let base_url = parse_server_url(&cli_config::compiled_server_url()?)?;
@@ -372,10 +383,12 @@ async fn logout() -> anyhow::Result<()> {
         let client = RemoteCli::new(base_url, Some(session.cookie))?;
         client.logout().await?;
     } else {
-        println!("The saved session belongs to another server; it will only be cleared locally.");
+        terminal::info(
+            "The saved session belongs to another server; it will only be cleared locally.",
+        );
     }
     cli_config::clear_session()?;
-    println!("Signed out.");
+    terminal::info("Signed out.");
     Ok(())
 }
 
