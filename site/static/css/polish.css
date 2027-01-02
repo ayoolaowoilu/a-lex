@@ -1640,6 +1640,22 @@ html[data-theme="dark"] .splash-meta strong,html[data-theme="dark"] .slide-selec
 html[data-theme="dark"] .slide-editor.active{border-color:#7970d8;background:#242236}
 html[data-theme="dark"] .slide-options summary{border-color:#303341}
 html[data-theme="dark"] .onboarding-preview-panel.expanded{background:#171923}
+.onboarding-preview-panel{background:linear-gradient(145deg,#f8f7ff,#f0eff8 62%,#eeedf8);border-color:#e8e6f3}
+.preview-toolbar>div{align-items:center;flex-wrap:wrap}
+.device-picker-label{color:#77768a;font-size:9px;font-weight:750}
+.preview-toolbar select#preview-device{max-width:165px;height:31px;padding:5px 8px;border:1px solid #e4e1f0;border-radius:8px;background:#fff;color:#49475e;font-size:10px;font-weight:650}
+.device-preview-stage{position:relative;width:100%;height:500px;display:flex;justify-content:center;overflow:hidden}
+.device-preview-device{position:absolute!important;top:0;left:50%;transform-origin:top center}
+.device-preview-device .device-screen{overflow:hidden}
+.device-preview-device .onboarding-phone{position:relative;width:100%;height:100%;min-height:0;padding:42px 18px 20px;border:0;border-radius:inherit;background:#fff;box-shadow:none}
+.phone-status{position:absolute;z-index:4;top:14px;left:22px;right:22px;display:flex;align-items:center;justify-content:space-between;color:#28273c;font-size:9px;font-weight:750;line-height:1;pointer-events:none}
+.phone-status span:last-child{letter-spacing:1px}
+.phone-home-indicator{position:absolute;z-index:4;bottom:7px;left:50%;width:68px;height:4px;border-radius:4px;background:#171722;transform:translateX(-50%);pointer-events:none}
+.device-preview-stage::before{position:absolute;inset:8% 16%;border-radius:50%;background:radial-gradient(ellipse,#b9b3ff55,transparent 68%);content:"";filter:blur(13px)}
+.onboarding-preview-panel.expanded .device-preview-stage{height:min(66vh,560px)}
+@media(max-width:900px){.device-preview-stage{height:500px}}
+@media(max-width:720px){.preview-toolbar{align-items:flex-start;flex-direction:column}.preview-toolbar>div{width:100%}.preview-toolbar button{flex:0 0 auto}.preview-toolbar select#preview-device{flex:1;min-width:130px;max-width:190px}.device-preview-stage{height:500px}}
+@media(max-width:420px){.device-preview-stage{height:470px}.preview-toolbar>div{gap:5px}.preview-toolbar select#preview-device{max-width:100%}}
 html[data-theme="dark"] .text-inspector{border-color:#383b4b;background:#202330;color:#ececf3}
 html[data-theme="dark"] .text-inspector .icon-button{background:#303341;color:#ececf3}
 html[data-theme="dark"] .inspector-text-field textarea,html[data-theme="dark"] .inspector-style-grid select{border-color:#383b4b;background:#12151f;color:#ececf3}

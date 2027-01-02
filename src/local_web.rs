@@ -134,6 +134,7 @@ fn settings_page_target(app_id: &str, path: &str, message: &str) -> anyhow::Resu
                 | "button_x"
                 | "button_y"
                 | "show_skip"
+                | "show_once"
                 | "use_cards"
         ),
         "notifications" => parts[1] == "firebase",
@@ -331,6 +332,15 @@ mod tests {
             settings_page_target("app-123", "/offline/../repository", "invalid value").is_err()
         );
         assert!(settings_page_target("../app", "/offline/repository", "invalid value").is_err());
+        assert!(
+            settings_page_target(
+                "app-123",
+                "/onboarding_settings/show_once",
+                "choose a setting"
+            )
+            .unwrap()
+            .contains("field=%2Fonboarding_settings%2Fshow_once")
+        );
     }
 
     #[test]

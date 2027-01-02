@@ -473,6 +473,7 @@ pub(crate) async fn render_android_project(
             "button_label": kotlin_string(button_label),
             "finish_label": kotlin_string(finish_label),
             "show_skip": if onboarding_settings.get("show_skip").and_then(Value::as_bool).unwrap_or(true) { "true" } else { "false" },
+            "show_once": if onboarding_settings.get("show_once").and_then(Value::as_bool).unwrap_or(true) { "true" } else { "false" },
             "background": background,
             "primary_color": primary_color,
             "secondary_color": secondary_color,
@@ -660,6 +661,55 @@ mod tests {
             "SlideText(\"Custom \\\"text\\\" \\$value\", 96, 4, 48, \"#00AAFF\", \"right\", true)"
         ));
         assert!(generated.contains("page.rotationY = position * 24f"));
+        let generated_splash = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/SplashActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(generated_splash.contains("val showOnboardingOnce = true"));
+        let generated_styles =
+            tokio::fs::read_to_string(project.join("app/src/main/res/values/styles.xml"))
+                .await
+                .unwrap();
+        assert!(generated_styles.contains("Theme.MaterialComponents.Light.NoActionBar"));
+        let generated_manifest =
+            tokio::fs::read_to_string(project.join("app/src/main/AndroidManifest.xml"))
+                .await
+                .unwrap();
+        assert!(generated_manifest.contains("android:roundIcon=\"@mipmap/ic_launcher\""));
+        tokio::fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn generated_splash_honors_show_onboarding_once_setting() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let project = std::env::temp_dir().join(format!(
+            "alex-onboarding-once-{}-{stamp}",
+            std::process::id()
+        ));
+        render_android_project(
+            &project,
+            "Sample",
+            "com.example.sample",
+            "https://example.com",
+            json!({ "onboarding_settings": { "show_once": false } }),
+        )
+        .await
+        .unwrap();
+        let generated_splash = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/SplashActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(generated_splash.contains("val showOnboardingOnce = false"));
+        assert!(generated_splash.contains("if (!showOnboardingOnce) preferences.edit().remove"));
+        assert!(
+            generated_splash
+                .contains("val showOnboarding = !showOnboardingOnce || !hasCompletedOnboarding")
+        );
         tokio::fs::remove_dir_all(project).await.unwrap();
     }
 }

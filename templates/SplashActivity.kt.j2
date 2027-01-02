@@ -41,9 +41,12 @@ class SplashActivity : Activity() {
             }
         }
         Handler(Looper.getMainLooper()).postDelayed({
-            val firstLaunch = !getSharedPreferences("alex", MODE_PRIVATE)
-                .getBoolean("onboarding_done", false)
-            startActivity(Intent(this, if (firstLaunch) OnboardingActivity::class.java else MainActivity::class.java))
+            val preferences = getSharedPreferences("alex", MODE_PRIVATE)
+            val showOnboardingOnce = {{ onboarding_settings.show_once }}
+            if (!showOnboardingOnce) preferences.edit().remove("onboarding_done").apply()
+            val hasCompletedOnboarding = preferences.getBoolean("onboarding_done", false)
+            val showOnboarding = !showOnboardingOnce || !hasCompletedOnboarding
+            startActivity(Intent(this, if (showOnboarding) OnboardingActivity::class.java else MainActivity::class.java))
             finish()
         }, {{ duration }})
     }

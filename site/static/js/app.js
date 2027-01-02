@@ -512,7 +512,7 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
           <tr><td><code>button_width</code>, <code>button_text_size</code></td><td>Integer 25–100 · default 66; integer 10–24 · default 14</td><td>Width as a percent of screen and text size in pixels.</td></tr>
           <tr><td><code>button_label</code>, <code>finish_label</code></td><td>1–32 characters · defaults <code>Continue</code>, <code>Get started</code></td><td>Labels before the last slide and on the final slide.</td></tr>
           <tr><td><code>button_placement</code>, <code>button_x</code>, <code>button_y</code></td><td><code>top</code>/<code>bottom</code> · default bottom; coordinates 0–100 · defaults 50 and 88 (top placement defaults y to 14)</td><td>Default vertical placement and button position as screen percentages.</td></tr>
-          <tr><td><code>show_skip</code>, <code>use_cards</code></td><td>Boolean · both default <code>true</code></td><td>Show Skip and put slide content on cards.</td></tr>
+          <tr><td><code>show_skip</code>, <code>use_cards</code>, <code>show_once</code></td><td>Boolean · all default <code>true</code></td><td>Show Skip, put slide content on cards, and show onboarding only on the first launch.</td></tr>
           <tr><td><code>slide_transition</code></td><td><code>cards</code>, <code>fade</code>, <code>slide</code>, <code>zoom</code>, <code>flip</code>, <code>rotate</code>, or <code>rise</code> · default <code>cards</code></td><td>Transition effect when moving between onboarding slides.</td></tr>
         </tbody></table></div>
       </details>
@@ -1346,7 +1346,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const design = a.config_json?.onboarding_settings || {};
     const color = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
     el.innerHTML = `<section class="panel">
-      <header class="onboarding-heading"><div><span class="splash-eyebrow">MAKE IT YOURS</span><h2>Build your welcome slides</h2><p>Choose a slide, then edit its text right on the preview. Drag text to place it where you want.</p></div><span class="design-badge">LIVE PREVIEW</span></header>
+      <header class="onboarding-heading"><div><span class="splash-eyebrow">MAKE IT YOURS</span><h2>Build your welcome slides</h2><p>Switch phone models to compare the layout. Tap text to edit it, then drag it into place.</p></div><span class="design-badge">LIVE PREVIEW</span></header>
       <div class="onboarding-workspace onboarding-editor-layout">
         <aside class="onboarding-sidebar">
           <section class="slide-library">
@@ -1360,20 +1360,31 @@ function renderAppTab(tab, a, switchTab = () => {}) {
               <div class="design-group"><h3>Screen colors</h3><div class="design-settings-grid"><div class="field"><label>Primary color</label><div class="color-setting"><input name="primary_color" type="color" value="${color(design.primary_color, '#5B4DFF')}"><span>Main brand accent</span></div></div><div class="field"><label>Secondary color</label><div class="color-setting"><input name="secondary_color" type="color" value="${color(design.secondary_color, '#475569')}"><span>Supporting accent</span></div></div><div class="field"><label>Screen background</label><div class="color-setting"><input name="background" type="color" value="${color(design.background, '#FAF9FF')}"><span>Area around each slide</span></div></div></div></div>
               <div class="design-group"><h3>Slide transition</h3><div class="field"><label for="slide-transition">How slides switch</label><select id="slide-transition" name="slide_transition"><option value="cards" ${!design.slide_transition || design.slide_transition === 'cards' ? 'selected' : ''}>Cards</option><option value="fade" ${design.slide_transition === 'fade' ? 'selected' : ''}>Fade</option><option value="slide" ${design.slide_transition === 'slide' ? 'selected' : ''}>Slide</option><option value="zoom" ${design.slide_transition === 'zoom' ? 'selected' : ''}>Zoom</option><option value="flip" ${design.slide_transition === 'flip' ? 'selected' : ''}>Flip</option><option value="rotate" ${design.slide_transition === 'rotate' ? 'selected' : ''}>Rotate</option><option value="rise" ${design.slide_transition === 'rise' ? 'selected' : ''}>Rise</option></select><small class="splash-field-help">Pick one of seven motion styles for your published app.</small></div></div>
               <div class="design-group"><h3>Continue button</h3><div class="design-settings-grid"><div class="field"><label>Button color</label><select name="button_color_source"><option value="primary" ${!design.button_color_source || design.button_color_source === 'primary' ? 'selected' : ''}>Primary color</option><option value="secondary" ${design.button_color_source === 'secondary' ? 'selected' : ''}>Secondary color</option><option value="custom" ${design.button_color_source === 'custom' ? 'selected' : ''}>Custom color</option></select></div><div class="field custom-button-color" ${design.button_color_source === 'custom' ? '' : 'hidden'}><label>Custom button color</label><div class="color-setting"><input name="button_color" type="color" value="${color(design.button_color, '#5B4DFF')}"><span>Button fill / outline</span></div></div><div class="field"><label>Button text color</label><div class="color-setting"><input name="button_text_color" type="color" value="${color(design.button_text_color, '#FFFFFF')}"><span>Used on solid buttons</span></div></div><div class="field"><label>Button style</label><select name="button_style"><option value="filled" ${!design.button_style || design.button_style === 'filled' ? 'selected' : ''}>Solid</option><option value="outline" ${design.button_style === 'outline' ? 'selected' : ''}>Outline</option><option value="text" ${design.button_style === 'text' ? 'selected' : ''}>Text only</option></select></div><div class="field"><label>Corner radius · <span data-range-label="button_radius">${design.button_radius ?? 10}px</span></label><input name="button_radius" type="range" min="0" max="28" value="${design.button_radius ?? 10}"></div><div class="field"><label>Button width · <span data-range-label="button_width">${design.button_width || 66}%</span></label><input name="button_width" type="range" min="25" max="100" value="${design.button_width || 66}"></div><div class="field"><label>Text size · <span data-range-label="button_text_size">${design.button_text_size || 14}px</span></label><input name="button_text_size" type="range" min="10" max="24" value="${design.button_text_size || 14}"></div><div class="field"><label>Continue label</label><input name="button_label" maxlength="32" value="${esc(design.button_label || 'Continue')}"></div><div class="field"><label>Final label</label><input name="finish_label" maxlength="32" value="${esc(design.finish_label || 'Get started')}"></div></div><div class="button-position-controls"><label>Horizontal <input id="button-x" type="range" min="4" max="96" value="${design.button_x ?? 50}"></label><label>Vertical <input id="button-y" type="range" min="8" max="94" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}"></label></div></div>
-              <div class="design-group"><h3>Navigation</h3><label class="skip-setting"><input name="use_cards" type="checkbox" ${design.use_cards === false ? '' : 'checked'}><span><b>Show a card behind slide content</b><small>Turn this off for an edge-to-edge design. Card size and shape are set per slide.</small></span></label><label class="skip-setting"><input name="show_skip" type="checkbox" ${design.show_skip === false ? '' : 'checked'}><span><b>Show “Skip”</b><small>Let users jump straight to the website.</small></span></label></div>
+              <div class="design-group"><h3>Navigation</h3><label class="skip-setting"><input name="use_cards" type="checkbox" ${design.use_cards === false ? '' : 'checked'}><span><b>Show a card behind slide content</b><small>Turn this off for an edge-to-edge design. Card size and shape are set per slide.</small></span></label><label class="skip-setting"><input name="show_skip" type="checkbox" ${design.show_skip === false ? '' : 'checked'}><span><b>Show “Skip”</b><small>Let users jump straight to the website.</small></span></label><label class="skip-setting"><input name="show_once" type="checkbox" ${design.show_once === false ? '' : 'checked'}><span><b>Show onboarding only once</b><small>When off, show it every time the app opens.</small></span></label></div>
               <input name="button_x" type="hidden" value="${design.button_x ?? 50}"><input name="button_y" type="hidden" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}">
             </section>
           </details>
         </aside>
         <section class="onboarding-preview-panel" id="preview-panel">
-          <div class="preview-toolbar"><p><b>Preview canvas</b><span>Tap any text to edit · drag to move</span></p><div><button type="button" class="secondary" id="add-preview-text">＋ Add text</button><button type="button" class="secondary" id="expand-preview" aria-expanded="false">⛶ Full screen</button></div></div>
-          <div class="onboarding-phone" id="onboarding-phone">
-            <div class="phone-camera"></div>
-            <div class="phone-canvas"><div class="phone-slide transition-cards" id="phone-slide"></div></div>
-            <div class="phone-dots" id="phone-dots"></div>
-            <div class="phone-footer"><span id="preview-step">01 / 01</span></div>
-            <button type="button" class="phone-skip" id="phone-skip">Skip</button>
-            <div class="phone-actions" id="phone-actions"><button type="button" class="phone-next" id="preview-next">Continue&nbsp; →</button></div>
+          <div class="preview-toolbar"><p><b>Preview canvas</b><span>Tap any text to edit · drag to move</span></p><div><label class="device-picker-label" for="preview-device">Device</label><select id="preview-device" aria-label="Preview phone model"><option value="pixel">Google Pixel 6 Pro</option><option value="iphone">iPhone 14 Pro</option><option value="galaxy">Samsung Galaxy S8</option></select><button type="button" class="secondary" id="add-preview-text">＋ Add text</button><button type="button" class="secondary" id="expand-preview" aria-expanded="false">⛶ Full screen</button></div></div>
+          <div class="device-preview-stage" id="device-preview-stage">
+          <div class="device device-google-pixel-6-pro device-preview-device" id="onboarding-device">
+            <div class="device-frame">
+              <div class="device-screen">
+                <div class="onboarding-phone" id="onboarding-phone">
+                  <div class="phone-status"><span>9:41</span><span>●●● ◒</span></div>
+                  <div class="phone-canvas"><div class="phone-slide transition-cards" id="phone-slide"></div></div>
+                  <div class="phone-dots" id="phone-dots"></div>
+                  <div class="phone-footer"><span id="preview-step">01 / 01</span></div>
+                  <button type="button" class="phone-skip" id="phone-skip">Skip</button>
+                  <div class="phone-actions" id="phone-actions"><button type="button" class="phone-next" id="preview-next">Continue&nbsp; →</button></div>
+                  <div class="phone-home-indicator"></div>
+                </div>
+              </div>
+            </div>
+            <div class="device-stripe"></div><div class="device-header"></div><div class="device-sensors"></div>
+            <div class="device-btns"></div><div class="device-power"></div>
+          </div>
           </div>
           <div class="preview-controls"><button type="button" class="secondary" id="preview-prev" aria-label="Previous slide">←</button><span id="preview-caption">Slide preview</span><button type="button" class="secondary" id="preview-forward" aria-label="Next slide">→</button></div>
           <div class="editor-hint"><span aria-hidden="true">ⓘ</span><span><b>Quick tip</b> Select a heading or description to change its text, size, color, and alignment. Drag it to position it. Use <b>＋ Add text</b> for another text layer.</span></div>
@@ -1736,7 +1747,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   const designField = name => designForm?.querySelector(`[name="${name}"]`);
   const designNow = () => {
     const numeric = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius'];
-    const names = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius', 'button_style', 'button_color_source', 'button_color', 'button_text_color', 'button_label', 'finish_label', 'primary_color', 'secondary_color', 'background', 'show_skip', 'use_cards', 'slide_transition'];
+    const names = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius', 'button_style', 'button_color_source', 'button_color', 'button_text_color', 'button_label', 'finish_label', 'primary_color', 'secondary_color', 'background', 'show_skip', 'show_once', 'use_cards', 'slide_transition'];
     return Object.fromEntries(names.map(name => {
       const field = designField(name);
       return [name, field.type === 'checkbox' ? field.checked : numeric.includes(name) ? Number(field.value) : field.value];
@@ -1780,6 +1791,35 @@ function renderAppTab(tab, a, switchTab = () => {}) {
 
   const phone = el.querySelector('#onboarding-phone');
   const phoneSlide = el.querySelector('#phone-slide');
+  const previewStage = el.querySelector('#device-preview-stage');
+  const previewDevice = el.querySelector('#onboarding-device');
+  const previewDevicePicker = el.querySelector('#preview-device');
+  const previewDeviceModels = {
+    pixel: 'device-google-pixel-6-pro',
+    iphone: 'device-iphone-14-pro',
+    galaxy: 'device-galaxy-s8',
+  };
+  const setPreviewDevice = () => {
+    const model = previewDeviceModels[previewDevicePicker?.value] ? previewDevicePicker.value : 'pixel';
+    const modelClass = previewDeviceModels[model];
+    previewDevice.className = `device ${modelClass} device-preview-device`;
+    const frameSize = getComputedStyle(previewDevice);
+    const scale = Math.min(
+      258 / parseFloat(frameSize.width),
+      (previewStage.clientWidth - 24) / parseFloat(frameSize.width),
+      (previewStage.clientHeight - 10) / parseFloat(frameSize.height),
+    );
+    previewDevice.style.transform = `translateX(-50%) scale(${scale})`;
+  };
+  if (previewDevice && previewDevicePicker) {
+    const savedModel = localStorage.getItem('alex_onboarding_device');
+    if (Object.hasOwn(previewDeviceModels, savedModel)) previewDevicePicker.value = savedModel;
+    setPreviewDevice();
+    previewDevicePicker.addEventListener('change', () => {
+      setPreviewDevice();
+      localStorage.setItem('alex_onboarding_device', previewDevicePicker.value);
+    });
+  }
   const textInspector = el.querySelector('#text-inspector');
   const textInspectorField = name => textInspector?.querySelector(`[data-inspector-${name}]`);
   const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || min));
@@ -2186,6 +2226,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   el.querySelector('#expand-preview')?.addEventListener('click', event => {
     const panel = el.querySelector('#preview-panel');
     const expanded = panel.classList.toggle('expanded');
+    setPreviewDevice();
     event.currentTarget.setAttribute('aria-expanded', String(expanded));
     event.currentTarget.textContent = expanded ? '× Close preview' : '⛶ Full screen';
   });
@@ -2194,6 +2235,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       const panel = el.querySelector('#preview-panel');
       if (panel?.classList.contains('expanded')) {
         panel.classList.remove('expanded');
+        setPreviewDevice();
         const expand = el.querySelector('#expand-preview');
         expand.setAttribute('aria-expanded', 'false');
         expand.textContent = '⛶ Full screen';
