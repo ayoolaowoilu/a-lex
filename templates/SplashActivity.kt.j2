@@ -14,12 +14,20 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieDrawable
+import java.util.concurrent.TimeUnit
 
 class SplashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureBackgroundWork()
         when ("{{ splash_type }}") {
             "lottie" -> setContentView(LottieAnimationView(this).apply {
                 setAnimation("splash.json")
@@ -49,6 +57,37 @@ class SplashActivity : Activity() {
             startActivity(Intent(this, if (showOnboarding) OnboardingActivity::class.java else MainActivity::class.java))
             finish()
         }, {{ duration }})
+    }
+
+    private fun configureBackgroundWork() {
+        val workManager = WorkManager.getInstance(applicationContext)
+        if (!{{ integrations.background.enabled }}) {
+            workManager.cancelUniqueWork("alex-background-api")
+            return
+        }
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(
+                if ({{ integrations.background.wifi_only }}) NetworkType.UNMETERED
+                else NetworkType.CONNECTED
+            )
+            .setRequiresCharging({{ integrations.background.charging }})
+            .build()
+        val request = PeriodicWorkRequestBuilder<BackgroundApiWorker>(
+            {{ integrations.background.interval_minutes }}, TimeUnit.MINUTES
+        )
+            .setConstraints(constraints)
+            .setInputData(workDataOf(
+                BackgroundApiWorker.KEY_URL to {{ integrations.background.url }},
+                BackgroundApiWorker.KEY_METHOD to {{ integrations.background.method }},
+                BackgroundApiWorker.KEY_HEADERS to {{ integrations.background.headers }},
+                BackgroundApiWorker.KEY_BODY to {{ integrations.background.body }}
+            ))
+            .build()
+        workManager.enqueueUniquePeriodicWork(
+            "alex-background-api",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
     }
 
     private fun createImageSplash(): FrameLayout {

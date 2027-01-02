@@ -43,7 +43,8 @@ pub(super) async fn build(
         anyhow::bail!("--project-only is available only with --platform ios");
     }
     let current_dir = env::current_dir()?;
-    let output = output.unwrap_or_else(|| PathBuf::from(format!("alex-{app_id}.apk")));
+    let output =
+        output.unwrap_or_else(|| PathBuf::from(default_apk_filename(&inputs.metadata.name)));
     if output.extension().and_then(|extension| extension.to_str()) != Some("apk") {
         anyhow::bail!("APK output path must have the .apk extension");
     }
@@ -187,6 +188,45 @@ pub(super) async fn build(
         root.display()
     ));
     Ok(())
+}
+
+fn default_apk_filename(app_name: &str) -> String {
+    let sanitized = app_name
+        .trim()
+        .chars()
+        .map(|character| {
+            if character.is_control() || "<>:\"/\\|?*".contains(character) {
+                '-'
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    let stem = sanitized
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_matches(|character| matches!(character, ' ' | '.'))
+        .to_owned();
+    let stem = if stem.is_empty() { "App" } else { &stem };
+    let device_name = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let numbered_device_name = ["COM", "LPT"].iter().any(|prefix| {
+        device_name
+            .strip_prefix(prefix)
+            .and_then(|number| number.parse::<u8>().ok())
+            .is_some_and(|number| (1..=9).contains(&number))
+    });
+    let stem =
+        if numbered_device_name || matches!(device_name.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+            format!("_{stem}")
+        } else {
+            stem.to_owned()
+        };
+    format!("{stem}.apk")
 }
 
 fn parse_build_inputs(bytes: &[u8]) -> anyhow::Result<BuildInputs> {
@@ -522,6 +562,14 @@ mod tests {
         let mut invalid = inputs.metadata;
         invalid.package = "com.example/escape".to_owned();
         assert!(validate_metadata(&invalid).is_err());
+    }
+
+    #[test]
+    fn default_apk_filename_uses_a_safe_app_name() {
+        assert_eq!(default_apk_filename("My App"), "My App.apk");
+        assert_eq!(default_apk_filename("A/B: C."), "A-B- C.apk");
+        assert_eq!(default_apk_filename("CON"), "_CON.apk");
+        assert_eq!(default_apk_filename("..."), "App.apk");
     }
 
     #[tokio::test]

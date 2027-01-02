@@ -191,7 +191,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   | --- | --- | --- |
   | `title` | Text | `"Welcome"` when omitted. |
   | `description` | Text | Empty text when omitted. |
-  | `layout` | `"text"`, `"image"`, or `"mixed"` | `"text"`. `image` shows only artwork; `mixed` combines artwork and text. |
+  | `layout` | `"text"`, `"image"`, `"mixed"`, or `"overlay"` | `"text"`. `image` shows only artwork; `mixed` combines artwork and text; `overlay` places text over full-screen artwork. |
   | `image` | Boolean | `false`. Set `true` when the slide uses an uploaded image. |
   | `image_fit` | `"cover"`, `"contain"`, or `"fill"` | `"cover"`. Crop to fill, fit the full image, or stretch it. |
   | `image_position` | `"top"`, `"center"`, or `"bottom"` | `"center"`. Sets the image's focus position. |
@@ -206,13 +206,51 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   | `card_radius` | Integer, 0–40 | `24` pixels. |
   | `card_shadow` | Boolean | `true`. |
   | `card_width`, `card_height` | Integer, 40–100 | `88` and `78` percent of the available slide canvas. |
+  | `show_skip` | Boolean | `true`. Allows Skip on this slide, subject to the shared `onboarding_settings.show_skip` setting. |
+  | `button_label` | Text, up to 32 characters | Empty. Overrides the shared Continue/Finish label for this slide. |
 
   For an image slide, set `"image": true` and upload the matching zero-based
   image name: `--name slide-0` for the first slide, `--name slide-1` for the
   second, and so on through `slide-4`. For example:
   `alex upload-media --app-id "<APP_ID>" --name slide-0 --src "welcome.png"`.
-  An image-only layout also needs an image. Supported dashboard image formats
-  are PNG, JPG, and WebP.
+  Image-only and overlay layouts need an image. Supported dashboard image
+  formats are PNG, JPG, and WebP.
+
+  **`integrations` — optional generated-app API work**
+
+  The dashboard's **Integrations** tab configures these fields per app.
+  Endpoints must use HTTPS; headers must be a JSON object and request bodies
+  must be JSON. Background intervals are 15 minutes or longer and Android may
+  delay them to honor the selected network and charging constraints.
+
+  ```json
+  {
+    "integrations": {
+      "onboarding_close": {
+        "enabled": false,
+        "endpoint": "https://api.example.com/onboarding/closed",
+        "method": "POST",
+        "headers": {},
+        "body": "{\"event\":\"closed\"}",
+        "trigger": "both"
+      },
+      "background": {
+        "enabled": false,
+        "endpoint": "https://api.example.com/sync",
+        "method": "POST",
+        "headers": {},
+        "body": "",
+        "interval_minutes": 60,
+        "wifi_only": false,
+        "charging": false
+      }
+    }
+  }
+  ```
+
+  Requests run in Android WorkManager and do not block onboarding. Values
+  embedded in an APK, including endpoints, headers, and request bodies, can be
+  extracted; never store privileged server secrets in these settings.
 
   **`offline` — offline behavior**
 
@@ -338,14 +376,19 @@ alex build --app-id "<APP_ID>" --platform ios
 ```
 
 Android is the default platform if `--platform` is omitted. The app must be
-verified before building. Android produces a signed APK in the current
-directory; generated project files and signing keys stay on that computer.
+verified before building. Android produces a signed APK named after the app
+(for example, `My App.apk`) in the current directory unless `--output` is
+specified; generated project files and signing keys stay on that computer.
 On the first Android build, A-LEX downloads JDK 17, Gradle 8.9, Android SDK
 platform 35, and build-tools 35.0.0 when needed. Review and accept the SDK
 license prompt in the terminal. When a settings validation error occurs,
 the CLI opens the matching app settings field in the local dashboard; sign in
 if asked and press Ctrl+C in the CLI when finished. On success, the CLI prints
 the APK or IPA path in a highlighted completion message.
+
+Click the **App readiness** meter on the dashboard or app page to open a
+checklist of completed and unfinished setup items. Use **Set up** beside an
+unfinished item to jump directly to its settings tab.
 
 #### Android build toolchain
 
@@ -408,22 +451,32 @@ App settings are saved to your A-LEX account. APKs, generated projects, and sign
 
 ## Customize onboarding slides
 
-1. Open **Onboarding** and select a slide from **Your slides**. Add up to five slides and drag them to reorder.
-2. Tap a heading or description in the preview to edit its wording, size, color, alignment, weight, and position. Drag a text layer directly on the preview to move it.
-3. Use **Add text** to create up to eight extra text layers on a slide. Open **Slide content, image & card settings** to choose its layout, image, card color, rounded corners, shadow, and card width or height.
+1. Open **Onboarding** and select a slide from **Your slides**. Add up to five slides, apply a Google clean, Figma playful, or Editorial quick style, and drag slides to reorder.
+2. Tap a heading or description in the preview to edit its wording, size, color, alignment, weight, and position. Drag a text layer directly on the preview to move it. Select the Continue button to edit its label and style.
+3. Use **Add text** to create up to eight extra text layers on a slide. Open **Slide content, image & card settings** to choose its layout, image, card color, rounded corners, shadow, card width or height, per-page Skip visibility, and a custom Continue label.
 4. Choose **Full screen** to work on a larger preview. **Screen & button settings** contains the shared colors, skip button, continue-button style, and one of seven slide transitions: Cards, Fade, Slide, Zoom, Flip, Rotate, or Rise.
 5. Save the design before building. The saved text positions and styling are included in the next Android APK.
 
-The preview positions text relative to the card. If **Show a card behind slide content** is turned off, text positions use the full slide canvas.
+Select a slide image to open its framing controls, or drag it in the preview to reframe it. Cover and contain layouts support horizontal and vertical focal positions; fill stretches the image and disables positioning. Image-only and overlay slides fill the screen without an extra card, even when cards are enabled for other layouts. If **Show a card behind slide content** is turned off, text positions use the full slide canvas.
 
 ## Customize the splash screen
 
 1. Open your app and select **Splash**.
-2. Select **Refresh website details** to fetch the website title, favicon, and social preview image. Choose a found website image, or select **Upload an image** and choose a PNG, JPG, or WebP file (up to 10 MB).
+2. Select **Refresh website details** to fetch the website title, favicon, and social preview image. A fetched favicon is saved and used as the app icon if you have not already chosen one. Choose another found website image, or select **Upload an image** and choose a PNG, JPG, or WebP file (up to 10 MB).
 3. Turn **Use the selected image** on or off. Under **Add your branding**, independently show the website icon and name.
 4. Adjust **Time on screen**, check the live preview, and select **Save splash screen**.
 
 You can use a solid-color splash by turning off the background image. The splash settings are saved with the app and applied to its next build.
+
+## API and background work
+
+Open **Integrations** to optionally queue an HTTPS request when onboarding is
+finished or skipped, or schedule a periodic HTTPS request through Android
+WorkManager. Each app owner chooses the endpoint, method, headers, body, and
+background interval/constraints. Background work runs no more often than every
+15 minutes and Android may defer execution. Requests do not block onboarding.
+Values embedded in an APK can be extracted; do not put privileged credentials
+or server secrets in request headers or bodies.
 
 ## Customize the Continue button
 

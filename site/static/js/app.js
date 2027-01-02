@@ -347,7 +347,10 @@ document.addEventListener('keydown', event => {
     }
   } else if (event.key === 'Escape') {
     const topModal = [...document.querySelectorAll('.modal-backdrop')].pop();
-    if (topModal) topModal.remove();
+    if (topModal) {
+      topModal.remove();
+      if (topModal._returnFocus?.isConnected) topModal._returnFocus.focus();
+    }
   }
 });
 
@@ -488,8 +491,8 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
     id: 'settings-json',
     category: 'CONFIGURATION',
     title: 'App settings and settings.json',
-    summary: 'Configure splash, onboarding, movable text layers, slide transitions, and offline behavior.',
-    keywords: 'settings json splash duration image image_source site-logo site-hero onboarding button primary_color secondary_color background button_color_source button_style radius width label skip cards slide layout image_fit image_position text_alignment text_elements title_size title_color title_x title_y description_size description_color slide_transition fade slide zoom flip rotate rise configure',
+    summary: 'Configure splash, onboarding, movable text layers, slide transitions, API integrations, and offline behavior.',
+    keywords: 'settings json splash duration image image_source site-logo site-hero onboarding button primary_color secondary_color background button_color_source button_style radius width label skip cards slide layout image_fit image_position text_alignment text_elements title_size title_color title_x title_y description_size description_color slide_transition integrations API workmanager background configure',
     content: `
       <p class="docs-lead">The dashboard is the easiest way to edit settings. For automation, use a UTF-8 JSON file and run <code>alex configure --app-id "&lt;APP_ID&gt;" --file "settings.json"</code>. Use double-quoted keys and strings, no comments or trailing commas. The command merges supplied object keys into saved settings; an <code>onboarding</code> array replaces the slide list. Omitted values keep their defaults.</p>
       <div class="docs-callout"><strong>JSON value types matter</strong><span>Colors use six-digit <code>#RRGGBB</code> strings, switches use <code>true</code>/<code>false</code>, and numeric values are JSON numbers (not quoted strings). The generated Android app ignores unknown settings.</span></div>
@@ -520,9 +523,9 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
         <p>An array of up to five slide objects; an empty array uses a welcome slide from the website metadata. In the dashboard preview, tap a heading or description to edit it, drag it to position it, or use <b>Add text</b> for up to eight extra text layers per slide. Card width and height are percentages of the slide canvas.</p>
         <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
           <tr><td><code>title</code>, <code>description</code></td><td>Text · title defaults to <code>Welcome</code>; description defaults empty</td><td>Slide heading and supporting copy.</td></tr>
-          <tr><td><code>layout</code></td><td><code>text</code>, <code>image</code>, <code>mixed</code> · default text</td><td>Text only, artwork only, or both.</td></tr>
+          <tr><td><code>layout</code></td><td><code>text</code>, <code>image</code>, <code>mixed</code>, <code>overlay</code> · default text</td><td>Text only, artwork only, artwork with a split text layout, or text over full-screen artwork.</td></tr>
           <tr><td><code>image</code></td><td>Boolean · default <code>false</code></td><td>Enable artwork on the slide.</td></tr>
-          <tr><td><code>image_fit</code>, <code>image_position</code></td><td><code>cover</code>/<code>contain</code>/<code>fill</code> · default cover; <code>top</code>/<code>center</code>/<code>bottom</code> · default center</td><td>Artwork crop/fit and focal position.</td></tr>
+          <tr><td><code>image_fit</code>, <code>image_position_x</code>, <code>image_position_y</code></td><td><code>cover</code>/<code>contain</code>/<code>fill</code> · default cover; horizontal and vertical focus are integers 0–100 · default 50</td><td>Artwork fit and focal position. Legacy <code>image_position</code> values are still accepted as a vertical-focus fallback.</td></tr>
           <tr><td><code>text_alignment</code></td><td><code>left</code>, <code>center</code>, <code>right</code> · default center</td><td>Align slide text.</td></tr>
           <tr><td><code>title_size</code>, <code>description_size</code></td><td>Integer 10–48 · defaults 25 and 15</td><td>Text size in scaled pixels.</td></tr>
           <tr><td><code>title_color</code>, <code>description_color</code></td><td>Hex colors · defaults <code>#232237</code> and <code>#77778B</code></td><td>Independent heading and description colors.</td></tr>
@@ -531,8 +534,14 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
           <tr><td><code>text_elements</code></td><td>Array of up to eight objects: <code>text</code> (up to 240 chars), <code>x</code>/<code>y</code> (4–96), <code>size</code> (10–48), <code>color</code> (#RRGGBB), <code>alignment</code>, <code>bold</code></td><td>Additional movable text layers created with Add text. Each object defaults to center position, 20px, centered alignment, and not bold.</td></tr>
           <tr><td><code>card_color</code>, <code>card_radius</code>, <code>card_shadow</code></td><td>Hex color · default <code>#FFFFFF</code>; integer 0–40 · default 24; boolean · default true</td><td>Card surface color, radius in pixels, and shadow.</td></tr>
           <tr><td><code>card_width</code>, <code>card_height</code></td><td>Integer 40–100 · defaults 88 and 78</td><td>Card dimensions as percentages of the available slide canvas.</td></tr>
+          <tr><td><code>show_skip</code>, <code>button_label</code></td><td>Boolean · default true; text up to 32 characters · default empty</td><td>Per-slide Skip visibility and an optional Continue/Finish label override.</td></tr>
         </tbody></table></div>
-        <p>For slide images, use <code>alex upload-media --app-id "&lt;APP_ID&gt;" --name slide-0 --src "welcome.png"</code> (names run from <code>slide-0</code> to <code>slide-4</code>).</p>
+        <p>For slide images, use <code>alex upload-media --app-id "&lt;APP_ID&gt;" --name slide-0 --src "welcome.png"</code> (names run from <code>slide-0</code> to <code>slide-4</code>). Image-only and overlay layouts require artwork.</p>
+      </details>
+      <details class="docs-details"><summary>API and background work · <code>integrations</code></summary>
+        <p>The dashboard's <b>Integrations</b> tab saves optional app-owner settings under <code>integrations.onboarding_close</code> and <code>integrations.background</code>. Each request supports an HTTPS endpoint, <code>GET</code>/<code>POST</code>/<code>PUT</code>/<code>DELETE</code>, JSON headers, and an optional JSON body. The close request can run on finish, Skip, or both.</p>
+        <p>Background requests use Android WorkManager, with a minimum interval of 15 minutes and optional unmetered-network and charging constraints. Android may defer this work, and it never blocks onboarding.</p>
+        <div class="docs-callout docs-callout-warn"><strong>Do not store server secrets in an APK</strong><span>Endpoints, headers, and request bodies compiled into the app can be extracted. Use only values safe to expose to app users.</span></div>
       </details>
       <details class="docs-details"><summary>Offline behavior · <code>offline</code></summary>
         <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
@@ -573,7 +582,7 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
     summary: 'Artifact paths, local project/cache locations, signing, and terminal event logs.',
     keywords: 'output apk ipa path artifact logs terminal timestamped file .alex/projects .alex/logs .alex/keystores keystore signing local privacy cache toolchains build files',
     content: `
-      <p class="docs-lead">Successful builds print the final APK/IPA path in a highlighted completion message. Unless you pass <code>--output</code>, the APK is written to the current directory as <code>alex-&lt;APP_ID&gt;.apk</code>; the iOS IPA uses <code>alex-&lt;APP_ID&gt;.ipa</code> when generated directly on a Mac.</p>
+      <p class="docs-lead">Successful builds print the final APK/IPA path in a highlighted completion message. Unless you pass <code>--output</code>, the APK is written to the current directory using the app name (for example, <code>My App.apk</code>); the iOS IPA uses <code>alex-&lt;APP_ID&gt;.ipa</code> when generated directly on a Mac.</p>
       <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Path</th><th>Contents</th></tr></thead><tbody>
         <tr><td><code>.alex/projects/&lt;APP_ID&gt;/</code></td><td>Generated Android Gradle project and build output.</td></tr>
         <tr><td><code>.alex/projects/&lt;APP_ID&gt;-ios/</code></td><td>Generated iOS Xcode project; Xcode archive/export workspace is created here for an IPA build.</td></tr>
@@ -706,13 +715,96 @@ async function openQuickSearch() {
 function appProgress(a) {
   const cfg = a.config_json || {};
   const steps = [
-    { key: 'verified', label: 'Verified', done: !!a.verified },
-    { key: 'icon', label: 'Icon', done: !!a.icon_path },
-    { key: 'splash', label: 'Splash', done: !!(cfg.splash && (cfg.splash.image || cfg.splash.show_text || cfg.splash.show_site_icon)) },
-    { key: 'onboarding', label: 'Onboarding', done: Array.isArray(cfg.onboarding) && cfg.onboarding.length > 0 },
+    { key: 'verified', label: 'Verify website ownership', tab: 'Verification', done: !!a.verified },
+    { key: 'icon', label: 'Choose an app icon', tab: 'Icon', done: !!a.icon_path },
+    { key: 'splash', label: 'Configure the splash screen', tab: 'Splash', done: !!(cfg.splash && (cfg.splash.image || cfg.splash.show_text || cfg.splash.show_site_icon)) },
+    { key: 'onboarding', label: 'Design onboarding slides', tab: 'Onboarding', done: Array.isArray(cfg.onboarding) && cfg.onboarding.length > 0 },
   ];
   const doneCount = steps.filter(s => s.done).length;
   return { steps, doneCount, total: steps.length, pct: Math.round((doneCount / steps.length) * 100) };
+}
+
+const onboardingPagePresets = {
+  google: {
+    card_color: '#FFFFFF', card_radius: 24, card_shadow: false, card_width: 88, card_height: 78,
+    title_size: 26, title_color: '#202124', title_x: 50, title_y: 36, title_alignment: 'center', title_bold: true,
+    description_size: 15, description_color: '#5F6368', description_x: 50, description_y: 65,
+    description_alignment: 'center', description_bold: false, text_alignment: 'center',
+  },
+  figma: {
+    card_color: '#F2EEFF', card_radius: 30, card_shadow: true, card_width: 90, card_height: 80,
+    title_size: 27, title_color: '#26243A', title_x: 50, title_y: 36, title_alignment: 'center', title_bold: true,
+    description_size: 15, description_color: '#625F77', description_x: 50, description_y: 66,
+    description_alignment: 'center', description_bold: false, text_alignment: 'center',
+  },
+  editorial: {
+    card_color: '#F6F3EA', card_radius: 18, card_shadow: false, card_width: 92, card_height: 82,
+    title_size: 29, title_color: '#28251F', title_x: 50, title_y: 36, title_alignment: 'left', title_bold: true,
+    description_size: 15, description_color: '#6D685E', description_x: 50, description_y: 66,
+    description_alignment: 'left', description_bold: false, text_alignment: 'left',
+  },
+};
+
+function readinessChecklistItems(a) {
+  const { steps } = appProgress(a);
+  const pending = steps.filter(step => !step.done);
+  const completed = steps.filter(step => step.done);
+  const renderSteps = (items, done) => items.map(step => `<li class="${done ? 'is-done' : 'is-pending'}">
+    <span class="readiness-checkmark" aria-hidden="true">${done ? '✓' : '○'}</span>
+    <span>${step.label}</span>
+    ${done ? '<small>Done</small>' : `<button type="button" data-readiness-app="${esc(a.id)}" data-readiness-tab="${step.tab}">Set up</button>`}
+  </li>`).join('');
+  return `${pending.length ? `<li class="readiness-group-heading">Still to do (${pending.length})</li>${renderSteps(pending, false)}` : ''}
+    ${completed.length ? `<li class="readiness-group-heading">Completed (${completed.length})</li>${renderSteps(completed, true)}` : ''}`;
+}
+
+function showReadinessModal(a, onOpenTab, trigger) {
+  const progress = appProgress(a);
+  const pendingCount = progress.total - progress.doneCount;
+  const modal = document.createElement('div');
+  modal.className = 'modal-backdrop readiness-modal-backdrop';
+  modal._returnFocus = trigger;
+  modal.innerHTML = `
+    <section class="panel modal readiness-modal" role="dialog" aria-modal="true" aria-labelledby="readiness-modal-title">
+      <button class="icon-btn close-modal" type="button" data-readiness-close aria-label="Close readiness checklist">×</button>
+      <span class="readiness-modal-kicker">APP SETUP</span>
+      <h2 id="readiness-modal-title">${esc(a.name)} readiness</h2>
+      <p class="readiness-modal-intro">${pendingCount
+        ? `${pendingCount} setup ${pendingCount === 1 ? 'step' : 'steps'} left to finish.`
+        : 'Everything is set up. Your app is ready to build.'}</p>
+      <div class="readiness-modal-progress-label"><span>${progress.doneCount} of ${progress.total} complete</span><strong>${progress.pct}%</strong></div>
+      <div class="readiness-modal-track" role="progressbar" aria-label="App setup progress" aria-valuemin="0" aria-valuemax="${progress.total}" aria-valuenow="${progress.doneCount}"><i style="width:${progress.pct}%"></i></div>
+      <ul class="readiness-checklist">${readinessChecklistItems(a)}</ul>
+    </section>`;
+  const close = () => {
+    modal.remove();
+    if (trigger?.isConnected) trigger.focus();
+  };
+  modal.addEventListener('click', event => {
+    if (event.target === modal || event.target.closest('[data-readiness-close]')) {
+      close();
+      return;
+    }
+    const action = event.target.closest('[data-readiness-tab]');
+    if (action && modal.contains(action)) {
+      const { readinessApp, readinessTab } = action.dataset;
+      modal.remove();
+      onOpenTab(readinessApp, readinessTab);
+    }
+  });
+  document.body.append(modal);
+  modal.querySelector('[data-readiness-close]').focus();
+}
+
+function wireReadinessChecklist(container, getApp, onOpenTab) {
+  if (container._readinessHandler) container.removeEventListener('click', container._readinessHandler);
+  container._readinessHandler = event => {
+    const trigger = event.target.closest('[data-readiness-toggle]');
+    if (!trigger || !container.contains(trigger)) return;
+    const app = getApp(trigger.dataset.readinessApp);
+    if (app) showReadinessModal(app, onOpenTab, trigger);
+  };
+  container.addEventListener('click', container._readinessHandler);
 }
 
 // ── Shared Chrome (Public Header & App Shell) ───────────────────────────────
@@ -1013,6 +1105,11 @@ async function dashboard() {
     wireShell();
     document.querySelector('#new-app').onclick = showNewApp;
     document.querySelector('#empty-new')?.addEventListener('click', showNewApp);
+    wireReadinessChecklist(
+      root,
+      appId => apps.find(app => app.id === appId),
+      (appId, tab) => navigate(`/app/${encodeURIComponent(appId)}?tab=${encodeURIComponent(tab)}`),
+    );
     if (new URLSearchParams(location.search).has('new')) {
       history.replaceState(null, '', '/dashboard');
       showNewApp();
@@ -1030,7 +1127,7 @@ function appCard(a) {
   return `<article class="app-card">
     <div class="app-card-head">
       <div class="app-title">
-        <img class="app-icon" src="${a.icon_path ? `/api/apps/${encodeURIComponent(a.id)}/icon` : gif('build')}" alt="">
+        <img class="app-icon" src="${a.icon_path ? bust(`/api/apps/${encodeURIComponent(a.id)}/icon`) : gif('build')}" alt="">
         <div>
           <h3>${esc(a.name)}</h3>
           <p>${esc(a.package)}</p>
@@ -1041,9 +1138,12 @@ function appCard(a) {
     <div class="app-card-progress">
       <div class="app-progress-meta">
         <span>Setup progress</span>
-        <strong>${prog.doneCount}/${prog.total}</strong>
+        <div class="readiness-meta-actions">
+          <strong>${prog.doneCount}/${prog.total}</strong>
+          <button type="button" class="readiness-view" aria-label="View ${esc(a.name)} setup checklist" aria-haspopup="dialog" data-readiness-app="${esc(a.id)}" data-readiness-toggle>View ›</button>
+        </div>
       </div>
-      <div class="quest-bar" title="${prog.pct}% configured"><i style="width:${prog.pct}%"></i></div>
+      <div class="quest-bar readiness-bar" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="${prog.total}" aria-valuenow="${prog.doneCount}"><i style="width:${prog.pct}%"></i></div>
       ${!a.verified ? `<p class="app-verify-hint">Host <code>${esc(a.verify_file)}</code> at your website root to verify.</p>` : ''}
     </div>
     <div class="card-actions">
@@ -1154,7 +1254,7 @@ async function appPage(id) {
   if (!state.user) return requireAuthRedirect();
   try {
     const a = await api(`/apps/${encodeURIComponent(id)}`);
-    const tabs = ['Overview', 'Verification', 'Icon', 'Splash', 'Onboarding', 'Notifications', 'Offline', 'Build'];
+    const tabs = ['Overview', 'Verification', 'Icon', 'Splash', 'Onboarding', 'Integrations', 'Notifications', 'Offline', 'Build'];
     const requested = new URLSearchParams(location.search).get('tab');
     const initial = tabs.includes(requested) ? requested : 'Overview';
     const requestedField = new URLSearchParams(location.search).get('field');
@@ -1170,8 +1270,8 @@ async function appPage(id) {
           <p id="app-head-pkg">${esc(a.package)}</p>
         </div>
         <div class="app-quest-summary">
-          <div class="quest-meta"><strong>App readiness</strong><span id="app-head-count">${prog.doneCount}/${prog.total}</span></div>
-          <div class="quest-bar"><i id="app-head-bar" style="width:${prog.pct}%"></i></div>
+          <div class="quest-meta"><strong>App readiness</strong><div class="readiness-meta-actions"><span id="app-head-count">${prog.doneCount}/${prog.total}</span><button type="button" class="readiness-view" aria-label="View ${esc(a.name)} setup checklist" aria-haspopup="dialog" data-readiness-app="${esc(a.id)}" data-readiness-toggle>View ›</button></div></div>
+          <div class="quest-bar readiness-bar" role="progressbar" aria-label="App setup progress" aria-valuemin="0" aria-valuemax="${prog.total}" aria-valuenow="${prog.doneCount}"><i id="app-head-bar" style="width:${prog.pct}%"></i></div>
         </div>
       </div>
       <div class="tabs" role="tablist">
@@ -1191,6 +1291,14 @@ async function appPage(id) {
       history.replaceState(null, '', url.pathname + url.search);
       renderAppTab(nextTab, a, switchTab);
     };
+    wireReadinessChecklist(
+      root,
+      appId => appId === a.id ? a : null,
+      (appId, tab) => {
+        if (appId === a.id) switchTab(tab);
+        else navigate(`/app/${encodeURIComponent(appId)}?tab=${encodeURIComponent(tab)}`);
+      },
+    );
 
     document.querySelectorAll('.tab').forEach(t => {
       t.onclick = () => {
@@ -1214,6 +1322,21 @@ async function appPage(id) {
 
 let mediaVersion = Date.now();
 const bust = url => `${url}${url.includes('?') ? '&' : '?'}v=${mediaVersion}`;
+const previewDeviceModels = {
+  pixel: 'device-google-pixel-6-pro',
+  iphone: 'device-iphone-14-pro',
+  galaxy: 'device-galaxy-s8',
+};
+
+function fitPreviewDevice(device, stage, maxWidth) {
+  if (!device || !stage) return;
+  const size = getComputedStyle(device);
+  const width = parseFloat(size.width);
+  const height = parseFloat(size.height);
+  if (!width || !height) return;
+  const scale = Math.min(maxWidth / width, (stage.clientWidth - 24) / width, (stage.clientHeight - 10) / height);
+  device.style.transform = `translateX(-50%) scale(${scale})`;
+}
 
 function syncAppHeader(a) {
   const prog = appProgress(a);
@@ -1282,10 +1405,11 @@ function renderAppTab(tab, a, switchTab = () => {}) {
 
   if (tab === 'Icon') {
     const metadata = a.config_json?.site_metadata || {};
+    const siteIconSelected = a.icon_path?.endsWith('customization/site-logo.png') === true;
     el.innerHTML = `<section class="panel">
       <h2>App icon</h2>
       <p>Use your site favicon as the launcher icon or upload a square PNG or JPEG. A-LEX creates all launcher sizes with Lanczos resampling.</p>
-      ${metadata.icon_available ? `<div class="website-icon-card"><img src="/api/apps/${id}/media/site-logo" alt="Fetched website favicon"><span><b>Website favicon found</b><small>Use the icon A-LEX fetched from your site headers.</small></span><button type="button" class="secondary" id="use-site-icon">Use as app icon</button></div>` : ''}
+      ${metadata.icon_available ? `<div class="website-icon-card"><img src="${bust(`/api/apps/${id}/media/site-logo`)}" alt="Fetched website favicon"><span><b>Website icon found</b><small>${siteIconSelected ? 'This fetched icon is already your app icon.' : 'A-LEX downloaded this icon from your website.'}</small></span><button type="button" class="secondary" id="use-site-icon" ${siteIconSelected ? 'disabled' : ''}>${siteIconSelected ? 'Selected' : 'Use as app icon'}</button></div>` : ''}
       <form id="icon-form">
         <div class="field"><input type="file" name="icon" accept="image/png,image/jpeg" required></div>
         <div class="form-feedback" id="icon-feedback"></div>
@@ -1329,7 +1453,13 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         <aside class="splash-preview-column">
           <div class="splash-preview-card">
             <div class="splash-preview-heading"><span class="preview-kicker">LIVE PREVIEW</span><span class="splash-live-dot">Updates as you edit</span></div>
-            <div class="splash-preview"><div class="splash-device"><img id="splash-preview-image" class="${imageEnabled ? '' : 'hidden'}" src="${imageEnabled ? imageUrl : gif('splash')}" alt="Splash screen preview">${splash.show_site_icon && metadata.icon_available ? `<img class="splash-device-icon" id="splash-preview-icon" src="/api/apps/${id}/media/site-logo" alt="">` : ''}<span class="${splash.show_text ? '' : 'hidden'}" id="splash-preview-title">${esc(metadata.title || a.name)}</span></div></div>
+            <div class="splash-preview-toolbar"><label for="splash-preview-device">Device</label><select id="splash-preview-device" aria-label="Splash preview phone model"><option value="pixel">Google Pixel 6 Pro</option><option value="iphone">iPhone 14 Pro</option><option value="galaxy">Samsung Galaxy S8</option></select></div>
+            <div class="splash-preview-stage device-preview-stage" id="splash-preview-stage">
+              <div class="device device-google-pixel-6-pro device-preview-device" id="splash-preview-frame">
+                <div class="device-frame"><div class="device-screen"><div class="splash-device ${imageEnabled ? 'has-image' : 'solid-background'}"><img id="splash-preview-image" class="${imageEnabled ? '' : 'hidden'} ${source === 'site-logo' ? 'splash-image-contain' : ''}" src="${imageEnabled ? imageUrl : gif('splash')}" alt="Splash screen preview">${splash.show_site_icon && metadata.icon_available ? `<img class="splash-device-icon" id="splash-preview-icon" src="${bust(`/api/apps/${id}/media/site-logo`)}" alt="">` : ''}<span class="${splash.show_text ? '' : 'hidden'}" id="splash-preview-title">${esc(metadata.title || a.name)}</span></div></div></div>
+                <div class="device-stripe"></div><div class="device-header"></div><div class="device-sensors"></div><div class="device-btns"></div><div class="device-power"></div>
+              </div>
+            </div>
             <div class="splash-meta"><strong>${metadata.icon_available ? '✓ Website icon found' : 'Website icon not found'} · ${metadata.hero_available ? '✓ Preview image found' : 'No preview image'}</strong><p>${esc(metadata.description || 'Refresh website details to check its title, description, icon, and preview image.')}</p><button class="secondary" id="refresh-site-defaults" type="button">Refresh website details</button><div class="form-feedback" id="defaults-error"></div></div>
           </div>
         </aside>
@@ -1351,6 +1481,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         <aside class="onboarding-sidebar">
           <section class="slide-library">
             <div class="slide-library-heading"><div><h3>Your slides</h3><p>Click a slide to edit it. Drag to reorder.</p></div><span class="slide-count" id="slide-count">${onboarding.length} / 5</span></div>
+            <div class="page-preset-control"><label for="slide-preset">Quick style</label><select id="slide-preset"><option value="google">Google clean</option><option value="figma">Figma playful</option><option value="editorial">Editorial</option></select><button type="button" class="secondary" id="apply-slide-preset">Apply</button></div>
             <div class="slide-editors" id="slides">${onboarding.map((s, i) => slideMarkup(s, i)).join('')}</div>
             <button type="button" class="secondary add-slide-button" id="add-slide">＋ Add slide</button>
           </section>
@@ -1391,15 +1522,68 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         </section>
       </div>
       <div class="text-inspector" id="text-inspector" hidden>
-        <div class="text-inspector-heading"><div><span class="inspector-eyebrow">TEXT LAYER</span><strong data-inspector-title>Heading</strong></div><button type="button" class="icon-button" data-inspector-close aria-label="Close text editor">×</button></div>
-        <label class="inspector-text-field">Text<textarea data-inspector-text rows="2" maxlength="240"></textarea></label>
-        <div class="inspector-style-grid"><label>Text size <span data-inspector-size-label></span><input data-inspector-size type="range" min="10" max="48"></label><label>Color<input data-inspector-color type="color"></label></div>
-        <div class="inspector-style-grid"><label>Alignment<select data-inspector-align><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label class="inspector-bold"><input data-inspector-bold type="checkbox"><span>Bold</span></label></div>
-        <div class="inspector-position-grid"><label>Horizontal<input data-inspector-x type="range" min="4" max="96"></label><label>Vertical<input data-inspector-y type="range" min="4" max="96"></label></div>
-        <button type="button" class="secondary inspector-delete" data-inspector-delete hidden>Remove text layer</button>
+        <div class="text-inspector-heading"><div><span class="inspector-eyebrow" data-inspector-eyebrow>PREVIEW EDITOR</span><strong data-inspector-title>Heading</strong></div><button type="button" class="icon-button" data-inspector-close aria-label="Close preview editor">×</button></div>
+        <section class="inspector-pane" data-inspector-pane="text">
+          <label class="inspector-text-field">Text<textarea data-inspector-text rows="2" maxlength="240"></textarea></label>
+          <div class="inspector-style-grid"><label>Text size <span data-inspector-size-label></span><input data-inspector-size type="range" min="10" max="48"></label><label>Color<input data-inspector-color type="color"></label></div>
+          <div class="inspector-style-grid"><label>Alignment<select data-inspector-align><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label class="inspector-bold"><input data-inspector-bold type="checkbox"><span>Bold</span></label></div>
+          <div class="inspector-position-grid"><label>Horizontal<input data-inspector-x type="range" min="4" max="96"></label><label>Vertical<input data-inspector-y type="range" min="4" max="96"></label></div>
+          <button type="button" class="secondary inspector-delete" data-inspector-delete hidden>Remove text layer</button>
+        </section>
+        <section class="inspector-pane" data-inspector-pane="button" hidden>
+          <label class="inspector-text-field">Button label<input data-button-label maxlength="32"></label>
+          <div class="inspector-style-grid"><label>Style<select data-button-style><option value="filled">Solid</option><option value="outline">Outline</option><option value="text">Text only</option></select></label><label>Button color<input data-button-color type="color"></label></div>
+          <div class="inspector-style-grid"><label>Text color<input data-button-text-color type="color"></label><label>Width <span data-button-width-label></span><input data-button-width type="range" min="25" max="100"></label></div>
+          <div class="inspector-style-grid"><label>Text size <span data-button-size-label></span><input data-button-size type="range" min="10" max="24"></label><label>Corner radius <span data-button-radius-label></span><input data-button-radius type="range" min="0" max="28"></label></div>
+          <div class="inspector-position-grid"><label>Horizontal<input data-button-x type="range" min="4" max="96"></label><label>Vertical<input data-button-y type="range" min="8" max="94"></label></div>
+        </section>
+        <section class="inspector-pane" data-inspector-pane="image" hidden>
+          <p class="inspector-help">Drag the image in the preview to reframe it, or fine-tune its crop here.</p>
+          <button type="button" class="secondary inspector-image-upload" data-image-choose>Replace image</button>
+          <label class="inspector-text-field">Image fit<select data-image-fit><option value="cover">Fill frame · crop edges</option><option value="contain">Fit whole image</option><option value="fill">Stretch to frame</option></select></label>
+          <div class="inspector-position-grid"><label>Horizontal focus <span data-image-x-label></span><input data-image-x type="range" min="0" max="100"></label><label>Vertical focus <span data-image-y-label></span><input data-image-y type="range" min="0" max="100"></label></div>
+          <p class="inspector-help" data-image-fit-help hidden>Positioning is unavailable when the image is stretched to fill.</p>
+        </section>
       </div>
       <div class="inline slide-actions"><button type="button" id="save-slides">Save onboarding design</button></div>
       <div class="form-feedback" id="slides-error"></div>
+    </section>`;
+  }
+
+  if (tab === 'Integrations') {
+    const integrations = a.config_json?.integrations || {};
+    const close = integrations.onboarding_close || {};
+    const background = integrations.background || {};
+    const headersText = value => JSON.stringify(value && typeof value === 'object' && !Array.isArray(value) ? value : {}, null, 2);
+    const methodOptions = selected => ['POST', 'GET', 'PUT', 'DELETE'].map(method =>
+      `<option value="${method}" ${selected === method ? 'selected' : ''}>${method}</option>`).join('');
+    el.innerHTML = `<section class="panel integrations-panel">
+      <header class="splash-heading"><span class="splash-heading-icon">${icons.settings}</span><div><span class="splash-eyebrow">APP OWNER SETTINGS</span><h2>API & background work</h2><p>Configure optional requests made by this APK. These settings are saved with this app.</p></div></header>
+      <form id="integrations-form">
+        <section class="integration-card">
+          <label class="skip-setting"><input type="checkbox" name="close_enabled" ${close.enabled === true ? 'checked' : ''}><span><b>Call an API when onboarding closes</b><small>Queue a request when the user finishes or skips onboarding.</small></span></label>
+          <div class="integration-fields">
+            <div class="field"><label>HTTPS endpoint</label><input name="close_endpoint" type="url" maxlength="2048" value="${esc(close.endpoint || '')}" placeholder="https://api.example.com/onboarding/closed"></div>
+            <div class="inline-fields"><div class="field"><label>Method</label><select name="close_method">${methodOptions(close.method || 'POST')}</select></div><div class="field"><label>Send when</label><select name="close_trigger"><option value="both" ${!close.trigger || close.trigger === 'both' ? 'selected' : ''}>Finish or Skip</option><option value="finish" ${close.trigger === 'finish' ? 'selected' : ''}>Finish only</option><option value="skip" ${close.trigger === 'skip' ? 'selected' : ''}>Skip only</option></select></div></div>
+            <div class="field"><label>Headers · JSON object</label><textarea name="close_headers" rows="3" maxlength="2048">${esc(headersText(close.headers))}</textarea></div>
+            <div class="field"><label>JSON body (optional)</label><textarea name="close_body" rows="3" maxlength="4096" placeholder='{"event":"onboarding_closed"}'>${esc(close.body || '')}</textarea></div>
+          </div>
+        </section>
+        <section class="integration-card">
+          <label class="skip-setting"><input type="checkbox" name="background_enabled" ${background.enabled === true ? 'checked' : ''}><span><b>Run a periodic background API request</b><small>Android WorkManager runs this only when its constraints are met.</small></span></label>
+          <div class="integration-fields">
+            <div class="field"><label>HTTPS endpoint</label><input name="background_endpoint" type="url" maxlength="2048" value="${esc(background.endpoint || '')}" placeholder="https://api.example.com/sync"></div>
+            <div class="inline-fields"><div class="field"><label>Method</label><select name="background_method">${methodOptions(background.method || 'POST')}</select></div><div class="field"><label>Interval</label><select name="background_interval"><option value="15" ${Number(background.interval_minutes || 60) === 15 ? 'selected' : ''}>Every 15 minutes (minimum)</option><option value="30" ${Number(background.interval_minutes || 60) === 30 ? 'selected' : ''}>Every 30 minutes</option><option value="60" ${!background.interval_minutes || Number(background.interval_minutes) === 60 ? 'selected' : ''}>Every hour</option><option value="360" ${Number(background.interval_minutes) === 360 ? 'selected' : ''}>Every 6 hours</option><option value="720" ${Number(background.interval_minutes) === 720 ? 'selected' : ''}>Every 12 hours</option><option value="1440" ${Number(background.interval_minutes) === 1440 ? 'selected' : ''}>Daily</option></select></div></div>
+            <div class="field"><label>Headers · JSON object</label><textarea name="background_headers" rows="3" maxlength="2048">${esc(headersText(background.headers))}</textarea></div>
+            <div class="field"><label>JSON body (optional)</label><textarea name="background_body" rows="3" maxlength="4096" placeholder='{"event":"periodic_sync"}'>${esc(background.body || '')}</textarea></div>
+            <label class="skip-setting"><input type="checkbox" name="background_wifi" ${background.wifi_only === true ? 'checked' : ''}><span><b>Unmetered network only</b><small>Android often treats Wi-Fi as unmetered; it may also allow other unmetered networks.</small></span></label>
+            <label class="skip-setting"><input type="checkbox" name="background_charging" ${background.charging === true ? 'checked' : ''}><span><b>Only while charging</b><small>Android may delay work further to preserve battery.</small></span></label>
+          </div>
+        </section>
+        <p class="integration-warning"><b>Security note:</b> Any endpoint, body, or headers compiled into an APK can be extracted. Do not put privileged server secrets in these fields. Background work is best-effort and may be delayed by Android.</p>
+        <div class="form-feedback" id="integrations-feedback"></div>
+        <button type="submit" id="save-integrations">Save integrations</button>
+      </form>
     </section>`;
   }
 
@@ -1643,21 +1827,41 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   const splashInput = el.querySelector('#splash-image');
   const splashSource = el.querySelector('#splash-source');
   const splashPreview = el.querySelector('#splash-preview-image');
+  const splashPreviewFrame = el.querySelector('#splash-preview-frame');
+  const splashPreviewStage = el.querySelector('#splash-preview-stage');
+  const splashDevicePicker = el.querySelector('#splash-preview-device');
+  const setSplashPreviewDevice = () => {
+    const model = previewDeviceModels[splashDevicePicker?.value] ? splashDevicePicker.value : 'pixel';
+    splashPreviewFrame.className = `device ${previewDeviceModels[model]} device-preview-device`;
+    fitPreviewDevice(splashPreviewFrame, splashPreviewStage, 204);
+  };
+  if (tab === 'Splash' && splashPreviewFrame && splashDevicePicker) {
+    const savedModel = localStorage.getItem('alex_splash_device');
+    if (Object.hasOwn(previewDeviceModels, savedModel)) splashDevicePicker.value = savedModel;
+    setSplashPreviewDevice();
+    splashDevicePicker.addEventListener('change', () => {
+      setSplashPreviewDevice();
+      localStorage.setItem('alex_splash_device', splashDevicePicker.value);
+    });
+  }
   const previewSplash = () => {
     const selected = splashSource?.value || 'upload';
     const enabled = el.querySelector('#splash-image-enabled')?.checked;
     const file = splashInput?.files[0];
-    const source = selected === 'site-logo' ? `/api/apps/${id}/media/site-logo` : selected === 'site-hero' ? `/api/apps/${id}/media/site-hero` : gif('splash');
+    const source = selected === 'site-logo' ? bust(`/api/apps/${id}/media/site-logo`) : selected === 'site-hero' ? bust(`/api/apps/${id}/media/site-hero`) : gif('splash');
     splashPreview.classList.toggle('hidden', !enabled);
+    splashPreview.classList.toggle('splash-image-contain', selected === 'site-logo');
     el.querySelector('.splash-upload')?.classList.toggle('hidden', selected !== 'upload');
     if (enabled) splashPreview.src = file ? URL.createObjectURL(file) : (selected === 'upload' && a.config_json?.splash?.image ? `/api/apps/${id}/media/splash` : source);
     const showIcon = el.querySelector('#splash-show-icon')?.checked;
+    el.querySelector('.splash-device')?.classList.toggle('solid-background', !enabled);
+    el.querySelector('.splash-device')?.classList.toggle('has-image', enabled);
     let icon = el.querySelector('#splash-preview-icon');
     if (showIcon && !icon) {
       icon = document.createElement('img');
       icon.id = 'splash-preview-icon';
       icon.className = 'splash-device-icon';
-      icon.src = `/api/apps/${id}/media/site-logo`;
+      icon.src = bust(`/api/apps/${id}/media/site-logo`);
       icon.alt = '';
       el.querySelector('.splash-device').append(icon);
     } else if (!showIcon) icon?.remove();
@@ -1680,6 +1884,10 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       const result = await post(`/apps/${id}/site-defaults`);
       const fresh = await api(`/apps/${id}`);
       a.config_json = fresh.config_json;
+      a.icon_path = fresh.icon_path;
+      mediaVersion = Date.now();
+      state.apps = null;
+      syncAppHeader(a);
       renderAppTab('Splash', a);
       if (result.warning) {
         const nextFb = el.querySelector('#defaults-error');
@@ -1739,7 +1947,9 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   let draggedSlide = null;
   let previewIndex = 0;
   let selectedText = null;
+  let selectedControl = null;
   let movingText = null;
+  let movingImage = null;
   let lastAnimatedSlide = -1;
   let lastAnimatedTransition = '';
   const slidesNow = () => slideList ? [...slideList.querySelectorAll('.slide-editor')] : [];
@@ -1765,15 +1975,18 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     actions.style.width = `${settings.button_width}%`;
     actions.style.transform = 'translate(-50%,-50%)';
     const next = el.querySelector('#preview-next');
+    next.classList.toggle('inspected', selectedControl?.kind === 'button');
     next.style.fontSize = `${settings.button_text_size}px`;
     next.style.borderRadius = `${settings.button_radius}px`;
     next.style.backgroundColor = settings.button_style === 'filled' ? buttonColor : 'transparent';
     next.style.borderColor = buttonColor;
     next.style.borderWidth = settings.button_style === 'outline' ? '1px' : '0';
     next.style.color = settings.button_style === 'filled' ? settings.button_text_color : buttonColor;
-    next.textContent = previewIndex === slidesNow().length - 1 ? settings.finish_label : settings.button_label;
+    const currentSlide = slidesNow()[previewIndex];
+    const pageButtonLabel = currentSlide?.querySelector('[name=button_label]')?.value.trim();
+    next.textContent = pageButtonLabel || (previewIndex === slidesNow().length - 1 ? settings.finish_label : settings.button_label);
     el.querySelector('#onboarding-phone').style.backgroundColor = settings.background;
-    el.querySelector('#phone-skip').hidden = !settings.show_skip;
+    el.querySelector('#phone-skip').hidden = !settings.show_skip || !readBool(currentSlide, 'show_skip', true);
     el.querySelector('#phone-skip').style.color = settings.primary_color;
     designForm.querySelector('.custom-button-color').hidden = settings.button_color_source !== 'custom';
     designField('button_x').value = settings.button_x;
@@ -1784,6 +1997,22 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     el.querySelector('[data-range-label="button_radius"]').textContent = `${settings.button_radius}px`;
   };
   const slidesSaveBtn = el.querySelector('#save-slides');
+  el.querySelector('#apply-slide-preset')?.addEventListener('click', () => {
+    const card = slidesNow()[previewIndex];
+    const preset = onboardingPagePresets[el.querySelector('#slide-preset')?.value];
+    if (!card || !preset) return;
+    Object.entries(preset).forEach(([name, value]) => {
+      const field = card.querySelector(`[name="${name}"]`);
+      if (!field) return;
+      if (field.type === 'checkbox') field.checked = value;
+      else field.value = String(value);
+    });
+    selectedText = null;
+    selectedControl = null;
+    textInspector.hidden = true;
+    paintPhone();
+    markDirty(slidesSaveBtn);
+  });
   designForm?.addEventListener('input', () => { paintPhone(); markDirty(slidesSaveBtn); });
   designForm?.addEventListener('change', () => { paintPhone(); markDirty(slidesSaveBtn); });
   el.querySelector('#button-x')?.addEventListener('input', e => { designField('button_x').value = e.target.value; paintDesign(); markDirty(slidesSaveBtn); });
@@ -1794,22 +2023,12 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   const previewStage = el.querySelector('#device-preview-stage');
   const previewDevice = el.querySelector('#onboarding-device');
   const previewDevicePicker = el.querySelector('#preview-device');
-  const previewDeviceModels = {
-    pixel: 'device-google-pixel-6-pro',
-    iphone: 'device-iphone-14-pro',
-    galaxy: 'device-galaxy-s8',
-  };
+  const previewPanel = el.querySelector('#preview-panel');
   const setPreviewDevice = () => {
     const model = previewDeviceModels[previewDevicePicker?.value] ? previewDevicePicker.value : 'pixel';
     const modelClass = previewDeviceModels[model];
     previewDevice.className = `device ${modelClass} device-preview-device`;
-    const frameSize = getComputedStyle(previewDevice);
-    const scale = Math.min(
-      258 / parseFloat(frameSize.width),
-      (previewStage.clientWidth - 24) / parseFloat(frameSize.width),
-      (previewStage.clientHeight - 10) / parseFloat(frameSize.height),
-    );
-    previewDevice.style.transform = `translateX(-50%) scale(${scale})`;
+    fitPreviewDevice(previewDevice, previewStage, previewPanel.classList.contains('expanded') ? 390 : 258);
   };
   if (previewDevice && previewDevicePicker) {
     const savedModel = localStorage.getItem('alex_onboarding_device');
@@ -1822,8 +2041,12 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   }
   const textInspector = el.querySelector('#text-inspector');
   const textInspectorField = name => textInspector?.querySelector(`[data-inspector-${name}]`);
+  const inspectorPane = name => textInspector?.querySelector(`[data-inspector-pane="${name}"]`);
   const clamp = (value, min, max) => Math.max(min, Math.min(max, Number(value) || min));
-  const readNumber = (card, name, fallback, min, max) => clamp(card.querySelector(`[name="${name}"]`)?.value, min, max) || fallback;
+  const readNumber = (card, name, fallback, min, max) => {
+    const field = card?.querySelector(`[name="${name}"]`);
+    return field && field.value !== '' ? clamp(field.value, min, max) : fallback;
+  };
   const writeNumber = (card, name, value) => {
     const field = card?.querySelector(`[name="${name}"]`);
     if (field) field.value = String(value);
@@ -1879,25 +2102,66 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     return item ? { card, kind: 'custom', ...item } : null;
   };
   const paintInspector = (anchorX, anchorY) => {
-    const record = inspectorRecord();
-    if (!record || !textInspector) {
-      if (textInspector) textInspector.hidden = true;
-      return;
+    if (!textInspector) return;
+    const card = slidesNow()[previewIndex];
+    textInspector.querySelectorAll('[data-inspector-pane]').forEach(pane => { pane.hidden = true; });
+    if (selectedControl?.kind === 'button' && card) {
+      const settings = designNow();
+      const pageLabel = card.querySelector('[name=button_label]').value.trim();
+      textInspector.querySelector('[data-inspector-eyebrow]').textContent = 'BUTTON';
+      textInspector.querySelector('[data-inspector-title]').textContent = 'Continue button';
+      inspectorPane('button').hidden = false;
+      textInspector.querySelector('[data-button-label]').value = pageLabel || (previewIndex === slidesNow().length - 1 ? settings.finish_label : settings.button_label);
+      textInspector.querySelector('[data-button-style]').value = settings.button_style;
+      textInspector.querySelector('[data-button-color]').value = settings.button_color_source === 'secondary' ? settings.secondary_color : settings.button_color_source === 'custom' ? settings.button_color : settings.primary_color;
+      textInspector.querySelector('[data-button-text-color]').value = settings.button_text_color;
+      textInspector.querySelector('[data-button-width]').value = settings.button_width;
+      textInspector.querySelector('[data-button-width-label]').textContent = `${settings.button_width}%`;
+      textInspector.querySelector('[data-button-size]').value = settings.button_text_size;
+      textInspector.querySelector('[data-button-size-label]').textContent = `${settings.button_text_size}px`;
+      textInspector.querySelector('[data-button-radius]').value = settings.button_radius;
+      textInspector.querySelector('[data-button-radius-label]').textContent = `${settings.button_radius}px`;
+      textInspector.querySelector('[data-button-x]').value = settings.button_x;
+      textInspector.querySelector('[data-button-y]').value = settings.button_y;
+    } else if (selectedControl?.kind === 'image' && card) {
+      const fit = card.querySelector('[name=image_fit]').value;
+      const positionX = readNumber(card, 'image_position_x', 50, 0, 100);
+      const positionY = readNumber(card, 'image_position_y', 50, 0, 100);
+      textInspector.querySelector('[data-inspector-eyebrow]').textContent = 'SLIDE ARTWORK';
+      textInspector.querySelector('[data-inspector-title]').textContent = 'Image position';
+      inspectorPane('image').hidden = false;
+      textInspector.querySelector('[data-image-fit]').value = fit;
+      textInspector.querySelector('[data-image-x]').value = positionX;
+      textInspector.querySelector('[data-image-x-label]').textContent = `${positionX}%`;
+      textInspector.querySelector('[data-image-y]').value = positionY;
+      textInspector.querySelector('[data-image-y-label]').textContent = `${positionY}%`;
+      textInspector.querySelector('[data-image-x]').disabled = fit === 'fill';
+      textInspector.querySelector('[data-image-y]').disabled = fit === 'fill';
+      textInspector.querySelector('[data-image-fit-help]').hidden = fit !== 'fill';
+      textInspector.querySelector('[data-image-choose]').textContent = card.dataset.imageEnabled === 'true' || card.querySelector('[name=image]').files[0] ? 'Replace image' : 'Choose image';
+    } else {
+      const record = inspectorRecord();
+      if (!record) {
+        textInspector.hidden = true;
+        return;
+      }
+      textInspector.querySelector('[data-inspector-eyebrow]').textContent = 'TEXT LAYER';
+      textInspector.querySelector('[data-inspector-title]').textContent = record.kind === 'custom' ? 'Text layer' : record.kind === 'title' ? 'Heading' : 'Description';
+      inspectorPane('text').hidden = false;
+      textInspectorField('text').value = record.text;
+      textInspectorField('size').value = record.size;
+      textInspectorField('size-label').textContent = `${record.size}px`;
+      textInspectorField('color').value = record.color;
+      textInspectorField('align').value = record.alignment;
+      textInspectorField('bold').checked = record.bold;
+      textInspectorField('x').value = record.x;
+      textInspectorField('y').value = record.y;
+      textInspector.querySelector('[data-inspector-delete]').hidden = record.kind !== 'custom';
     }
     textInspector.hidden = false;
-    textInspector.querySelector('[data-inspector-title]').textContent = record.kind === 'custom' ? 'Text layer' : record.kind === 'title' ? 'Heading' : 'Description';
-    textInspectorField('text').value = record.text;
-    textInspectorField('size').value = record.size;
-    textInspectorField('size-label').textContent = `${record.size}px`;
-    textInspectorField('color').value = record.color;
-    textInspectorField('align').value = record.alignment;
-    textInspectorField('bold').checked = record.bold;
-    textInspectorField('x').value = record.x;
-    textInspectorField('y').value = record.y;
-    textInspector.querySelector('[data-inspector-delete]').hidden = record.kind !== 'custom';
     const margin = 12;
-    const width = 270;
-    const height = textInspector.offsetHeight || 340;
+    const width = Math.min(320, window.innerWidth - margin * 2);
+    const height = textInspector.offsetHeight || 420;
     textInspector.style.left = `${Math.max(margin, Math.min(window.innerWidth - width - margin, anchorX ?? window.innerWidth / 2 - width / 2))}px`;
     textInspector.style.top = `${Math.max(margin, Math.min(window.innerHeight - height - margin, anchorY ?? window.innerHeight / 2 - height / 2))}px`;
   };
@@ -1911,9 +2175,16 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   };
   const openTextInspector = (kind, id, x, y) => {
     selectedText = { kind, ...(id ? { id } : {}) };
+    selectedControl = null;
     const anchor = selectedAnchor();
     paintPhone();
     paintInspector(x ?? anchor?.x, y ?? anchor?.y);
+  };
+  const openControlInspector = (kind, x, y) => {
+    selectedText = null;
+    selectedControl = { kind };
+    paintPhone();
+    paintInspector(x, y);
   };
   const writeInspectorValue = (property, value) => {
     const record = inspectorRecord();
@@ -1939,10 +2210,10 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     if (property === 'size') textInspectorField('size-label').textContent = `${value}px`;
   };
   const buttonActions = el.querySelector('#phone-actions');
-  let movingButton = false, movedButton = false;
+  let movingButton = false, movedButton = false, buttonPointerStarted = false;
   buttonActions?.addEventListener('pointerdown', event => {
     if (!event.target.closest('#preview-next')) return;
-    movingButton = true; movedButton = false;
+    movingButton = true; movedButton = false; buttonPointerStarted = true;
     buttonActions.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
@@ -1954,10 +2225,17 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     designField('button_y').value = Math.round(Math.max(8, Math.min(94, (event.clientY - rect.top) / rect.height * 100)));
     paintDesign();
   });
-  buttonActions?.addEventListener('pointerup', () => { movingButton = false; });
-  buttonActions?.addEventListener('pointercancel', () => { movingButton = false; });
+  buttonActions?.addEventListener('pointerup', () => { movingButton = false; if (movedButton) markDirty(slidesSaveBtn); });
+  buttonActions?.addEventListener('pointercancel', () => { movingButton = false; buttonPointerStarted = false; if (movedButton) markDirty(slidesSaveBtn); });
   buttonActions?.addEventListener('click', event => {
-    if (movedButton) { event.preventDefault(); event.stopPropagation(); movedButton = false; }
+    const buttonClick = buttonPointerStarted || event.target.closest('#preview-next');
+    buttonPointerStarted = false;
+    if (movedButton) { event.preventDefault(); event.stopPropagation(); movedButton = false; return; }
+    if (buttonClick) {
+      event.preventDefault();
+      event.stopPropagation();
+      openControlInspector('button', event.clientX + 10, event.clientY + 10);
+    }
   }, true);
 
   const paintPhone = () => {
@@ -1979,20 +2257,22 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const hasImage = !!file || card.dataset.imageEnabled === 'true';
     const source = file ? card.dataset.previewUrl : (hasImage ? bust(`/api/apps/${id}/media/slide-${card.dataset.sourceIndex}`) : '');
     const imageFit = card.querySelector('[name=image_fit]').value;
-    const imagePosition = card.querySelector('[name=image_position]').value;
+    const imagePositionX = readNumber(card, 'image_position_x', 50, 0, 100);
+    const imagePositionY = readNumber(card, 'image_position_y', 50, 0, 100);
     const cardColor = card.querySelector('[name=card_color]').value;
     const cardRadius = Number(card.querySelector('[name=card_radius]').value);
     const cardShadow = card.querySelector('[name=card_shadow]').checked;
     const useCards = designForm ? designField('use_cards').checked : true;
-    const cardWidth = useCards ? readNumber(card, 'card_width', 88, 40, 100) : 100;
-    const cardHeight = useCards ? readNumber(card, 'card_height', 78, 40, 100) : 100;
+    const hasCard = useCards && !['image', 'overlay'].includes(layout);
+    const cardWidth = hasCard ? readNumber(card, 'card_width', 88, 40, 100) : 100;
+    const cardHeight = hasCard ? readNumber(card, 'card_height', 78, 40, 100) : 100;
     const transition = designForm ? designField('slide_transition').value : 'cards';
     phoneSlide.style.width = `${cardWidth}%`;
     phoneSlide.style.height = `${cardHeight}%`;
-    phoneSlide.style.backgroundColor = useCards ? cardColor : 'transparent';
-    phoneSlide.style.borderRadius = useCards ? `${cardRadius}px` : '0px';
-    phoneSlide.style.boxShadow = useCards && cardShadow ? '0 8px 20px #25204a20' : 'none';
-    phone.classList.toggle('no-cards', !useCards);
+    phoneSlide.style.backgroundColor = hasCard ? cardColor : 'transparent';
+    phoneSlide.style.borderRadius = hasCard ? `${cardRadius}px` : '0px';
+    phoneSlide.style.boxShadow = hasCard && cardShadow ? '0 8px 20px #25204a20' : 'none';
+    phone.classList.toggle('no-cards', !hasCard);
     const textLayer = (kind, text, fallback, size, color, x, y, alignment, bold) => {
       const value = text || fallback;
       const active = selectedText?.kind === kind;
@@ -2004,8 +2284,53 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         + textLayer('description', description, 'Tap to add a description', readNumber(card, 'description_size', 15, 10, 48), card.querySelector('[name=description_color]').value, readNumber(card, 'description_x', 50, 4, 96), readNumber(card, 'description_y', layout === 'text' ? 65 : 83, 4, 96), card.querySelector('[name=description_alignment]').value, readBool(card, 'description_bold'))
       : '';
     const extraMarkup = extras.map(item => `<div class="phone-text-layer custom ${selectedText?.kind === 'custom' && selectedText.id === item.id ? 'selected' : ''}" role="button" tabindex="0" aria-label="Edit added text" data-text-key="custom" data-text-id="${esc(item.id)}" style="left:${item.x}%;top:${item.y}%;font-size:${item.size}px;color:${esc(item.color)};text-align:${item.alignment};font-weight:${item.bold ? 750 : 450}">${esc(item.text)}</div>`).join('');
-    const imageMarkup = hasImage && layout !== 'text' ? `<img class="phone-slide-image ${layout === 'image' ? 'image-only' : 'mixed'} fit-${imageFit} position-${imagePosition}" src="${esc(source)}" alt="">` : '';
+    const imageClass = layout === 'image' ? 'image-only' : layout === 'overlay' ? 'overlay' : 'mixed';
+    const imageMarkup = hasImage && layout !== 'text' ? `<img class="phone-slide-image ${imageClass} fit-${imageFit} ${imageFit === 'fill' ? '' : 'can-move'} ${selectedControl?.kind === 'image' ? 'selected' : ''}" src="${esc(source)}" alt="" role="button" tabindex="0" aria-label="Edit slide image position" draggable="false" style="object-position:${imagePositionX}% ${imagePositionY}%">` : '';
     phoneSlide.innerHTML = `${imageMarkup}${textMarkup}${extraMarkup}`;
+    phoneSlide.classList.toggle('layout-overlay', layout === 'overlay');
+    const titleLayer = phoneSlide.querySelector('[data-text-key="title"]');
+    const descriptionLayer = phoneSlide.querySelector('[data-text-key="description"]');
+    let textLayoutAdjusted = false;
+    if (titleLayer && descriptionLayer) {
+      const bounds = phoneSlide.getBoundingClientRect();
+      const readLayerBounds = () => ({
+        title: titleLayer.getBoundingClientRect(),
+        description: descriptionLayer.getBoundingClientRect(),
+      });
+      const moveLayer = (layer, kind, deltaPx) => {
+        const currentY = Number.parseFloat(layer.style.top);
+        const nextY = clamp(currentY + deltaPx / bounds.height * 100, 4, 96);
+        const movedPx = (nextY - currentY) / 100 * bounds.height;
+        if (Math.abs(movedPx) < 0.5) return 0;
+        layer.style.top = `${nextY}%`;
+        writeNumber(card, `${kind}_y`, Math.round(nextY));
+        textLayoutAdjusted = true;
+        return movedPx;
+      };
+      let rects = readLayerBounds();
+      let overlap = rects.title.bottom + 8 - rects.description.top;
+      if (overlap > 0) {
+        const roomBelow = Math.max(0, bounds.bottom - 8 - rects.description.bottom);
+        moveLayer(descriptionLayer, 'description', Math.min(overlap, roomBelow));
+        rects = readLayerBounds();
+        overlap = rects.title.bottom + 8 - rects.description.top;
+        if (overlap > 0) {
+          const roomAbove = Math.max(0, rects.title.top - bounds.top - 8);
+          moveLayer(titleLayer, 'title', -Math.min(overlap, roomAbove));
+        }
+        for (const [layer, kind] of [[descriptionLayer, 'description'], [titleLayer, 'title']]) {
+          rects = readLayerBounds();
+          while (rects.title.bottom + 8 > rects.description.top && Number.parseFloat(layer.style.fontSize) > 10) {
+            const size = Number.parseFloat(layer.style.fontSize) - 1;
+            layer.style.fontSize = `${size}px`;
+            writeNumber(card, `${kind}_size`, size);
+            textLayoutAdjusted = true;
+            rects = readLayerBounds();
+          }
+        }
+      }
+    }
+    if (textLayoutAdjusted) markDirty(slidesSaveBtn);
     const transitionClass = `transition-${transition}`;
     if (previewIndex !== lastAnimatedSlide || transition !== lastAnimatedTransition) {
       phoneSlide.classList.remove('transition-fade', 'transition-slide', 'transition-zoom', 'transition-flip', 'transition-cards', 'transition-rotate', 'transition-rise');
@@ -2030,6 +2355,8 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     } else if (selectedText && !textInspector.hidden && !textInspector.contains(document.activeElement)) {
       const anchor = selectedAnchor();
       paintInspector(anchor?.x, anchor?.y);
+    } else if (selectedControl && !textInspector.hidden && !textInspector.contains(document.activeElement)) {
+      paintInspector();
     }
   };
 
@@ -2049,6 +2376,8 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     if (event.target.name === 'card_radius') event.target.closest('.field').querySelector('[data-radius-label]').textContent = `${event.target.value}px`;
     if (event.target.name === 'card_width') event.target.closest('.field').querySelector('[data-card-width-label]').textContent = `${event.target.value}%`;
     if (event.target.name === 'card_height') event.target.closest('.field').querySelector('[data-card-height-label]').textContent = `${event.target.value}%`;
+    if (event.target.name === 'image_position_x') event.target.closest('.field').querySelector('[data-image-x-label]').textContent = `${event.target.value}%`;
+    if (event.target.name === 'image_position_y') event.target.closest('.field').querySelector('[data-image-y-label]').textContent = `${event.target.value}%`;
     if (event.target.name === 'title') updateSlideSummary(event.target.closest('.slide-editor'));
     paintPhone();
     markDirty(slidesSaveBtn);
@@ -2061,6 +2390,14 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       card.dataset.imageEnabled = 'true';
       card.querySelector('[name=layout]').value = card.querySelector('[name=layout]').value === 'text' ? 'mixed' : card.querySelector('[name=layout]').value;
     }
+    if (event.target.matches('[name=image_fit]')) {
+      const card = event.target.closest('.slide-editor');
+      const disabled = event.target.value === 'fill';
+      card.querySelectorAll('.image-position-control input').forEach(input => { input.disabled = disabled; });
+      card.querySelector('.image-position-help').textContent = disabled
+        ? 'Positioning is unavailable when the image is stretched to fill.'
+        : 'Drag the image in the preview or adjust its horizontal and vertical focus.';
+    }
     paintPhone();
     markDirty(slidesSaveBtn);
   });
@@ -2070,6 +2407,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     if (event.target.closest('[data-select-slide]')) {
       previewIndex = slidesNow().indexOf(card);
       selectedText = null;
+      selectedControl = null;
       textInspector.hidden = true;
       paintPhone();
       return;
@@ -2084,6 +2422,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       card.remove();
       previewIndex = Math.min(previewIndex, slidesNow().length - 1);
       selectedText = null;
+      selectedControl = null;
       textInspector.hidden = true;
       markDirty(slidesSaveBtn);
     } else if (event.target.closest('[data-move=up]') && card.previousElementSibling) {
@@ -2113,6 +2452,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     slideList.insertAdjacentHTML('beforeend', slideMarkup({}, slidesNow().length));
     previewIndex = slidesNow().length - 1;
     selectedText = null;
+    selectedControl = null;
     textInspector.hidden = true;
     markDirty(slidesSaveBtn);
     renumberSlides();
@@ -2132,15 +2472,16 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     items.push({ id, text: 'Your text', x: 50, y: hasArtwork ? 30 : 88, size: 20, color: hasArtwork ? '#FFFFFF' : '#5B4DFF', alignment: 'center', bold: true });
     writeTextElements(card, items);
     selectedText = { kind: 'custom', id };
+    selectedControl = null;
     paintPhone();
     paintInspector(window.innerWidth / 2 - 135, window.innerHeight / 2 - 170);
     markDirty(slidesSaveBtn);
   });
-  const closeInspector = () => { selectedText = null; textInspector.hidden = true; paintPhone(); };
+  const closeInspector = () => { selectedText = null; selectedControl = null; textInspector.hidden = true; paintPhone(); };
   textInspector?.querySelector('[data-inspector-close]')?.addEventListener('click', closeInspector);
   el.addEventListener('pointerdown', event => {
-    if (!selectedText || textInspector?.hidden || textInspector.contains(event.target)) return;
-    if (event.target.closest('.phone-text-layer')) return;
+    if ((!selectedText && !selectedControl) || textInspector?.hidden || textInspector.contains(event.target)) return;
+    if (event.target.closest('.phone-text-layer, .phone-slide-image, #preview-next')) return;
     closeInspector();
   }, true);
   textInspector?.querySelector('[data-inspector-delete]')?.addEventListener('click', () => {
@@ -2152,18 +2493,89 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     paintPhone();
     markDirty(slidesSaveBtn);
   });
+  const updateButtonInspector = target => {
+    const card = slidesNow()[previewIndex];
+    if (!card) return;
+    if (target.matches('[data-button-label]')) card.querySelector('[name=button_label]').value = target.value.slice(0, 32);
+    else {
+      const fields = {
+        '[data-button-style]': 'button_style',
+        '[data-button-text-color]': 'button_text_color',
+        '[data-button-width]': 'button_width',
+        '[data-button-size]': 'button_text_size',
+        '[data-button-radius]': 'button_radius',
+        '[data-button-x]': 'button_x',
+        '[data-button-y]': 'button_y',
+      };
+      const name = Object.keys(fields).find(selector => target.matches(selector));
+      if (target.matches('[data-button-color]')) {
+        designField('button_color_source').value = 'custom';
+        designField('button_color').value = target.value;
+      } else if (name) designField(fields[name]).value = target.value;
+    }
+    textInspector.querySelector('[data-button-width-label]').textContent = `${textInspector.querySelector('[data-button-width]').value}%`;
+    textInspector.querySelector('[data-button-size-label]').textContent = `${textInspector.querySelector('[data-button-size]').value}px`;
+    textInspector.querySelector('[data-button-radius-label]').textContent = `${textInspector.querySelector('[data-button-radius]').value}px`;
+    paintPhone();
+    markDirty(slidesSaveBtn);
+  };
+  const updateImageInspector = target => {
+    const card = slidesNow()[previewIndex];
+    if (!card) return;
+    if (target.matches('[data-image-fit]')) card.querySelector('[name=image_fit]').value = target.value;
+    else if (target.matches('[data-image-x]')) writeNumber(card, 'image_position_x', target.value);
+    else if (target.matches('[data-image-y]')) writeNumber(card, 'image_position_y', target.value);
+    textInspector.querySelector('[data-image-x-label]').textContent = `${textInspector.querySelector('[data-image-x]').value}%`;
+    textInspector.querySelector('[data-image-y-label]').textContent = `${textInspector.querySelector('[data-image-y]').value}%`;
+    paintPhone();
+    if (target.matches('[data-image-fit]')) paintInspector();
+    markDirty(slidesSaveBtn);
+  };
   textInspector?.addEventListener('input', event => {
     if (event.target.matches('[data-inspector-text]')) writeInspectorValue('text', event.target.value);
     else if (event.target.matches('[data-inspector-size]')) writeInspectorValue('size', Number(event.target.value));
     else if (event.target.matches('[data-inspector-x]')) writeInspectorValue('x', Number(event.target.value));
     else if (event.target.matches('[data-inspector-y]')) writeInspectorValue('y', Number(event.target.value));
+    else if (event.target.matches('[data-button-label], [data-button-color], [data-button-text-color], [data-button-width], [data-button-size], [data-button-radius], [data-button-x], [data-button-y]')) updateButtonInspector(event.target);
+    else if (event.target.matches('[data-image-x], [data-image-y]')) updateImageInspector(event.target);
   });
   textInspector?.addEventListener('change', event => {
     if (event.target.matches('[data-inspector-color]')) writeInspectorValue('color', event.target.value);
     else if (event.target.matches('[data-inspector-align]')) writeInspectorValue('alignment', event.target.value);
     else if (event.target.matches('[data-inspector-bold]')) writeInspectorValue('bold', event.target.checked);
+    else if (event.target.matches('[data-button-style], [data-button-color], [data-button-text-color], [data-button-width], [data-button-size], [data-button-radius], [data-button-x], [data-button-y]')) updateButtonInspector(event.target);
+    else if (event.target.matches('[data-image-fit], [data-image-x], [data-image-y]')) updateImageInspector(event.target);
   });
+  textInspector?.querySelector('[data-image-choose]')?.addEventListener('click', () => slidesNow()[previewIndex]?.querySelector('[name=image]').click());
   phoneSlide?.addEventListener('pointerdown', event => {
+    const image = event.target.closest('.phone-slide-image');
+    if (image) {
+      const card = slidesNow()[previewIndex];
+      const frame = phoneSlide.getBoundingClientRect();
+      const naturalWidth = image.naturalWidth || frame.width;
+      const naturalHeight = image.naturalHeight || frame.height;
+      const fit = card.querySelector('[name=image_fit]').value;
+      const scale = fit === 'contain'
+        ? Math.min(frame.width / naturalWidth, frame.height / naturalHeight)
+        : Math.max(frame.width / naturalWidth, frame.height / naturalHeight);
+      movingImage = {
+        card,
+        image,
+        x: event.clientX,
+        y: event.clientY,
+        startX: readNumber(card, 'image_position_x', 50, 0, 100),
+        startY: readNumber(card, 'image_position_y', 50, 0, 100),
+        renderedWidth: fit === 'fill' ? frame.width : naturalWidth * scale,
+        renderedHeight: fit === 'fill' ? frame.height : naturalHeight * scale,
+        frameWidth: frame.width,
+        frameHeight: frame.height,
+        moved: false,
+        canMove: fit !== 'fill',
+      };
+      phoneSlide.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const layer = event.target.closest('.phone-text-layer');
     if (!layer) return;
     const bounds = layer.getBoundingClientRect();
@@ -2178,6 +2590,36 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     phoneSlide.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
+  phoneSlide?.addEventListener('pointermove', event => {
+    if (!movingImage?.canMove) return;
+    const deltaX = event.clientX - movingImage.x;
+    const deltaY = event.clientY - movingImage.y;
+    if (Math.abs(deltaX) + Math.abs(deltaY) > 3) movingImage.moved = true;
+    if (!movingImage.moved) return;
+    const horizontalSpace = movingImage.frameWidth - movingImage.renderedWidth;
+    const verticalSpace = movingImage.frameHeight - movingImage.renderedHeight;
+    const positionX = horizontalSpace ? clamp(movingImage.startX + deltaX / horizontalSpace * 100, 0, 100) : movingImage.startX;
+    const positionY = verticalSpace ? clamp(movingImage.startY + deltaY / verticalSpace * 100, 0, 100) : movingImage.startY;
+    movingImage.image.style.objectPosition = `${positionX}% ${positionY}%`;
+    writeNumber(movingImage.card, 'image_position_x', Math.round(positionX));
+    writeNumber(movingImage.card, 'image_position_y', Math.round(positionY));
+    movingImage.card.querySelector('[data-image-x-label]').textContent = `${Math.round(positionX)}%`;
+    movingImage.card.querySelector('[data-image-y-label]').textContent = `${Math.round(positionY)}%`;
+  });
+  const finishImageDrag = event => {
+    if (!movingImage) return;
+    const { moved } = movingImage;
+    movingImage = null;
+    if (moved) {
+      selectedText = null;
+      selectedControl = { kind: 'image' };
+      paintPhone();
+      paintInspector(event.clientX + 10, event.clientY + 10);
+      markDirty(slidesSaveBtn);
+    } else openControlInspector('image', event.clientX + 10, event.clientY + 10);
+  };
+  phoneSlide?.addEventListener('pointerup', finishImageDrag);
+  phoneSlide?.addEventListener('pointercancel', () => { movingImage = null; });
   phoneSlide?.addEventListener('pointermove', event => {
     if (!movingText) return;
     const dx = event.clientX - movingText.x, dy = event.clientY - movingText.y;
@@ -2217,6 +2659,12 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   phoneSlide?.addEventListener('pointerup', finishTextDrag);
   phoneSlide?.addEventListener('pointercancel', () => { movingText = null; });
   phoneSlide?.addEventListener('keydown', event => {
+    const image = event.target.closest('.phone-slide-image');
+    if (image && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      openControlInspector('image');
+      return;
+    }
     const layer = event.target.closest('.phone-text-layer');
     if (layer && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
@@ -2254,12 +2702,12 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     setBtnLoading(btn, true);
     try {
       const missingImageIndex = cards.findIndex(card =>
-        card.querySelector('[name=layout]').value === 'image'
+      ['image', 'overlay'].includes(card.querySelector('[name=layout]').value)
         && card.dataset.imageEnabled !== 'true'
         && !card.querySelector('[name=image]').files[0]);
       if (missingImageIndex >= 0) {
         throw settingsError(
-          'Add an image to every image-only slide before saving.',
+        'Add an image to every image-only or image-overlay slide before saving.',
           `/onboarding/${missingImageIndex}/image`,
         );
       }
@@ -2279,6 +2727,8 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         const card = cards[index];
         const file = card.querySelector('[name=image]').files[0];
         const layout = card.querySelector('[name=layout]').value;
+        const imagePositionX = readNumber(card, 'image_position_x', 50, 0, 100);
+        const imagePositionY = readNumber(card, 'image_position_y', 50, 0, 100);
         const hasImage = (card.dataset.imageEnabled === 'true' || !!file) && layout !== 'text';
         const image = hasImage ? (file || preservedImages.get(index)) : null;
         if (image) {
@@ -2292,7 +2742,9 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           layout,
           image: hasImage,
           image_fit: card.querySelector('[name=image_fit]').value,
-          image_position: card.querySelector('[name=image_position]').value,
+          image_position: imagePositionY <= 20 ? 'top' : imagePositionY >= 80 ? 'bottom' : 'center',
+          image_position_x: imagePositionX,
+          image_position_y: imagePositionY,
           text_alignment: card.querySelector('[name=text_alignment]').value,
           card_color: card.querySelector('[name=card_color]').value,
           card_radius: Number(card.querySelector('[name=card_radius]').value),
@@ -2311,6 +2763,8 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           description_y: readNumber(card, 'description_y', layout === 'text' ? 65 : 83, 4, 96),
           description_alignment: card.querySelector('[name=description_alignment]').value,
           description_bold: readBool(card, 'description_bold'),
+          show_skip: readBool(card, 'show_skip', true),
+          button_label: card.querySelector('[name=button_label]').value.trim(),
           text_elements: readTextElements(card),
         });
       }
@@ -2337,6 +2791,87 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   if (tab === 'Onboarding') renumberSlides();
 
   // Notifications & Offline tabs
+  const integrationsForm = el.querySelector('#integrations-form');
+  const integrationsSaveButton = el.querySelector('#save-integrations');
+  integrationsForm?.addEventListener('input', () => markDirty(integrationsSaveButton));
+  integrationsForm?.addEventListener('change', () => markDirty(integrationsSaveButton));
+  integrationsForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = new FormData(integrationsForm);
+    const feedback = el.querySelector('#integrations-feedback');
+    const parseHeaders = fieldName => {
+      let headers;
+      try {
+        headers = JSON.parse(String(form.get(fieldName) || '{}'));
+      } catch {
+        throw new Error(`${fieldName.replace('_', ' ')} must be a valid JSON object.`);
+      }
+      if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+        throw new Error(`${fieldName.replace('_', ' ')} must be a JSON object.`);
+      }
+      for (const [name, value] of Object.entries(headers)) {
+        if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name) || /^(host|content-length|connection|transfer-encoding|x-alex-onboarding-event)$/i.test(name)) {
+          throw new Error(`"${name}" is not an allowed HTTP header name.`);
+        }
+        if (typeof value !== 'string' || /[\r\n]/.test(value)) {
+          throw new Error(`Header "${name}" must have a single-line text value.`);
+        }
+      }
+      if (JSON.stringify(headers).length > 2048) throw new Error('Headers must be under 2 KB.');
+      return headers;
+    };
+    const readApi = (prefix, enabled) => {
+      const endpoint = String(form.get(`${prefix}_endpoint`) || '').trim();
+      const method = String(form.get(`${prefix}_method`) || 'POST');
+      const body = String(form.get(`${prefix}_body`) || '').trim();
+      if (enabled) {
+        if (!endpoint || endpoint.length > 2048) throw new Error('Enabled API requests need an endpoint under 2 KB.');
+        let parsed;
+        try { parsed = new URL(endpoint); } catch { throw new Error('Enter a valid HTTPS API endpoint.'); }
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+          throw new Error('API endpoints must use HTTPS and cannot contain credentials.');
+        }
+      }
+      if (body.length > 4096) throw new Error('Request bodies must be under 4 KB.');
+      if (body) {
+        try { JSON.parse(body); } catch { throw new Error('Request bodies must be valid JSON.'); }
+      }
+      if (method === 'GET' && body) throw new Error('GET requests cannot include a body.');
+      return { enabled, endpoint, method, headers: parseHeaders(`${prefix}_headers`), body };
+    };
+    setBtnLoading(integrationsSaveButton, true);
+    feedback.className = 'form-feedback';
+    feedback.textContent = '';
+    try {
+      const closeEnabled = form.get('close_enabled') === 'on';
+      const backgroundEnabled = form.get('background_enabled') === 'on';
+      const close = {
+        ...readApi('close', closeEnabled),
+        trigger: String(form.get('close_trigger') || 'both'),
+      };
+      const background = {
+        ...readApi('background', backgroundEnabled),
+        interval_minutes: Number(form.get('background_interval') || 60),
+        wifi_only: form.get('background_wifi') === 'on',
+        charging: form.get('background_charging') === 'on',
+      };
+      const integrations = { ...(a.config_json?.integrations || {}), onboarding_close: close, background };
+      const config_json = { ...(a.config_json || {}), integrations };
+      await api(`/apps/${id}`, { method: 'PATCH', body: JSON.stringify({ config_json }) });
+      a.config_json = config_json;
+      state.apps = null;
+      clearDirty(integrationsSaveButton);
+      haptic(12);
+      feedback.className = 'form-feedback ok';
+      feedback.textContent = 'API and background settings saved for the next APK build.';
+    } catch (error) {
+      feedback.className = 'form-feedback err';
+      feedback.textContent = error.message;
+    } finally {
+      setBtnLoading(integrationsSaveButton, false);
+    }
+  });
+
   el.querySelector('#firebase-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]');
@@ -2452,7 +2987,18 @@ function renderAppTab(tab, a, switchTab = () => {}) {
 function slideMarkup(s = {}, i = 0) {
   const hasImage = s.image === true;
   const cardColor = /^#[0-9a-f]{6}$/i.test(s.card_color || '') ? s.card_color : '#FFFFFF';
-  const layout = ['image', 'mixed', 'text'].includes(s.layout) ? s.layout : (hasImage ? 'mixed' : 'text');
+  const layout = ['image', 'mixed', 'overlay', 'text'].includes(s.layout) ? s.layout : (hasImage ? 'mixed' : 'text');
+  const imageFit = ['cover', 'contain', 'fill'].includes(s.image_fit) ? s.image_fit : 'cover';
+  const imagePosition = ['top', 'center', 'bottom'].includes(s.image_position) ? s.image_position : 'center';
+  const imagePositionValue = (value, fallback) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.round(Math.max(0, Math.min(100, number))) : fallback;
+  };
+  const imagePositionX = imagePositionValue(s.image_position_x, 50);
+  const imagePositionY = imagePositionValue(
+    s.image_position_y,
+    imagePosition === 'top' ? 0 : imagePosition === 'bottom' ? 100 : 50,
+  );
   const titleColor = /^#[0-9a-f]{6}$/i.test(s.title_color || '') ? s.title_color : '#232237';
   const descriptionColor = /^#[0-9a-f]{6}$/i.test(s.description_color || '') ? s.description_color : '#77778B';
   const textAlignment = ['left', 'center', 'right'].includes(s.text_alignment) ? s.text_alignment : 'center';
@@ -2477,11 +3023,15 @@ function slideMarkup(s = {}, i = 0) {
     <details class="slide-options"><summary>Slide content, image & card settings</summary><div class="slide-fields">
       <div class="field"><label>Headline</label><input name="title" value="${esc(s.title || '')}" maxlength="80" placeholder="A short, welcoming headline"></div>
       <div class="field"><label>Supporting text</label><textarea name="description" rows="3" maxlength="240" placeholder="Tell people what makes your app special">${esc(s.description || '')}</textarea></div>
-      <div class="field"><label>Slide composition</label><select name="layout"><option value="mixed" ${layout === 'mixed' ? 'selected' : ''}>Image + text</option><option value="image" ${layout === 'image' ? 'selected' : ''}>Image only</option><option value="text" ${layout === 'text' ? 'selected' : ''}>Text only</option></select></div>
+      <div class="field"><label>Slide composition</label><select name="layout"><option value="mixed" ${layout === 'mixed' ? 'selected' : ''}>Image + text</option><option value="overlay" ${layout === 'overlay' ? 'selected' : ''}>Image with text overlay</option><option value="image" ${layout === 'image' ? 'selected' : ''}>Image only</option><option value="text" ${layout === 'text' ? 'selected' : ''}>Text only</option></select></div>
+      <label class="skip-setting"><input name="show_skip" type="checkbox" ${s.show_skip === false ? '' : 'checked'}><span><b>Show Skip on this page</b><small>The screen-wide Skip setting can still hide it everywhere.</small></span></label>
+      <div class="field"><label>Continue label for this page</label><input name="button_label" value="${esc(s.button_label || '')}" maxlength="32" placeholder="Use the default label"></div>
       <div class="field"><label>Default text alignment</label><select name="text_alignment"><option value="left" ${textAlignment === 'left' ? 'selected' : ''}>Left aligned</option><option value="center" ${textAlignment === 'center' ? 'selected' : ''}>Centered</option><option value="right" ${textAlignment === 'right' ? 'selected' : ''}>Right aligned</option></select></div>
       <label class="slide-image-picker"><input type="file" name="image" accept="image/png,image/jpeg,image/webp"><span>＋</span><span><b>${hasImage ? 'Replace slide image' : 'Add a slide image'}</b><small>Optional · PNG, JPG or WebP</small></span></label>
-      <div class="field"><label>Image fit</label><select name="image_fit"><option value="cover" ${!s.image_fit || s.image_fit === 'cover' ? 'selected' : ''}>Fill frame · crop edges</option><option value="contain" ${s.image_fit === 'contain' ? 'selected' : ''}>Fit whole image</option><option value="fill" ${s.image_fit === 'fill' ? 'selected' : ''}>Stretch to frame</option></select></div>
-      <div class="field"><label>Image focus</label><select name="image_position"><option value="top" ${s.image_position === 'top' ? 'selected' : ''}>Top</option><option value="center" ${!s.image_position || s.image_position === 'center' ? 'selected' : ''}>Center</option><option value="bottom" ${s.image_position === 'bottom' ? 'selected' : ''}>Bottom</option></select></div>
+      <div class="field"><label>Image fit</label><select name="image_fit"><option value="cover" ${imageFit === 'cover' ? 'selected' : ''}>Fill frame · crop edges</option><option value="contain" ${imageFit === 'contain' ? 'selected' : ''}>Fit whole image</option><option value="fill" ${imageFit === 'fill' ? 'selected' : ''}>Stretch to frame</option></select></div>
+      <div class="field image-position-control"><label>Horizontal focus · <span data-image-x-label>${imagePositionX}%</span></label><input name="image_position_x" type="range" min="0" max="100" value="${imagePositionX}" ${imageFit === 'fill' ? 'disabled' : ''}></div>
+      <div class="field image-position-control"><label>Vertical focus · <span data-image-y-label>${imagePositionY}%</span></label><input name="image_position_y" type="range" min="0" max="100" value="${imagePositionY}" ${imageFit === 'fill' ? 'disabled' : ''}></div>
+      <small class="image-position-help">${imageFit === 'fill' ? 'Positioning is unavailable when the image is stretched to fill.' : 'Drag the image in the preview or adjust its horizontal and vertical focus.'}</small>
       <div class="field"><label>Card background</label><div class="color-setting"><input name="card_color" type="color" value="${cardColor}"><span>Slide card color</span></div></div>
       <div class="field"><label>Card corner radius · <span data-radius-label>${Number(s.card_radius ?? 24)}px</span></label><input name="card_radius" type="range" min="0" max="40" value="${Number(s.card_radius ?? 24)}"></div>
       <div class="field"><label>Card width · <span data-card-width-label>${Number(s.card_width ?? 88)}%</span></label><input name="card_width" type="range" min="40" max="100" value="${Number(s.card_width ?? 88)}"></div>

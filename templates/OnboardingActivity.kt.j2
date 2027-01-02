@@ -16,6 +16,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.work.Constraints
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
@@ -30,8 +35,11 @@ class OnboardingActivity : Activity() {
             {{ slide.description }},
             "{{ slide.image_asset }}",
             "{{ slide.layout }}",
+            {{ slide.show_skip }},
+            {{ slide.button_label }},
             "{{ slide.image_fit }}",
-            "{{ slide.image_position }}",
+            {{ slide.image_position_x }},
+            {{ slide.image_position_y }},
             "{{ slide.text_alignment }}",
             "{{ slide.card_color }}",
             {{ slide.card_radius }},
@@ -74,6 +82,12 @@ class OnboardingActivity : Activity() {
     private val primaryColor = Color.parseColor("{{ onboarding_settings.primary_color }}")
     private val secondaryColor = Color.parseColor("{{ onboarding_settings.secondary_color }}")
     private val screenColor = Color.parseColor("{{ onboarding_settings.background }}")
+    private val closeApiEnabled = {{ integrations.onboarding_close.enabled }}
+    private val closeApiUrl = {{ integrations.onboarding_close.url }}
+    private val closeApiMethod = {{ integrations.onboarding_close.method }}
+    private val closeApiHeaders = {{ integrations.onboarding_close.headers }}
+    private val closeApiBody = {{ integrations.onboarding_close.body }}
+    private val closeApiTrigger = {{ integrations.onboarding_close.trigger }}
     private lateinit var root: FrameLayout
     private lateinit var pager: ViewPager2
     private lateinit var next: Button
@@ -112,7 +126,7 @@ class OnboardingActivity : Activity() {
             setTextColor(primaryColor)
             visibility = if (showSkip) View.VISIBLE else View.GONE
             setPadding(dp(12), dp(12), dp(18), dp(12))
-            setOnClickListener { finishOnboarding() }
+            setOnClickListener { finishOnboarding("skip") }
         }
         root.addView(skip, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -167,7 +181,9 @@ class OnboardingActivity : Activity() {
     }
 
     private fun updateButton(position: Int) {
-        next.text = if (position == slides.lastIndex) finishLabel else buttonLabel
+        val pageLabel = slides.getOrNull(position)?.buttonLabel.orEmpty()
+        next.text = pageLabel.ifBlank { if (position == slides.lastIndex) finishLabel else buttonLabel }
+        skip.visibility = if (showSkip && slides.getOrNull(position)?.showSkip != false) View.VISIBLE else View.GONE
         next.post { applyButtonPosition() }
     }
 
@@ -213,14 +229,32 @@ class OnboardingActivity : Activity() {
 
     private fun advance() {
         if (pager.currentItem < slides.lastIndex) pager.currentItem++
-        else finishOnboarding()
+        else finishOnboarding("finish")
     }
 
-    private fun finishOnboarding() {
+    private fun finishOnboarding(event: String) {
+        enqueueOnboardingClose(event)
         getSharedPreferences("alex", MODE_PRIVATE).edit()
             .putBoolean("onboarding_done", true).apply()
         startActivity(Intent(this, MainActivity::class.java))
         finish()
+    }
+
+    private fun enqueueOnboardingClose(event: String) {
+        if (!closeApiEnabled || (closeApiTrigger != "both" && closeApiTrigger != event)) return
+        val request = OneTimeWorkRequestBuilder<BackgroundApiWorker>()
+            .setConstraints(Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build())
+            .setInputData(workDataOf(
+                BackgroundApiWorker.KEY_URL to closeApiUrl,
+                BackgroundApiWorker.KEY_METHOD to closeApiMethod,
+                BackgroundApiWorker.KEY_HEADERS to closeApiHeaders,
+                BackgroundApiWorker.KEY_BODY to closeApiBody,
+                BackgroundApiWorker.KEY_EVENT to event
+            ))
+            .build()
+        WorkManager.getInstance(applicationContext).enqueue(request)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -230,8 +264,11 @@ class OnboardingActivity : Activity() {
         val description: String,
         val image: String,
         val layout: String,
+        val showSkip: Boolean,
+        val buttonLabel: String,
         val imageFit: String,
-        val imagePosition: String,
+        val imagePositionX: Int,
+        val imagePositionY: Int,
         val textAlignment: String,
         val cardColor: String,
         val cardRadius: Int,
@@ -283,14 +320,15 @@ class OnboardingActivity : Activity() {
             val slide = slides[position]
             val card = holder.card
             card.removeAllViews()
-            card.background = if (useCards) GradientDrawable().apply {
+            val hasCard = useCards && slide.layout != "image" && slide.layout != "overlay"
+            card.background = if (hasCard) GradientDrawable().apply {
                 setColor(Color.parseColor(slide.cardColor))
                 cornerRadius = dp(slide.cardRadius).toFloat()
             } else null
-            card.clipToOutline = useCards
-            card.elevation = if (useCards && slide.cardShadow) dp(8).toFloat() else 0f
-            val cardWidth = if (useCards) slide.cardWidth else 100
-            val cardHeight = if (useCards) slide.cardHeight else 100
+            card.clipToOutline = hasCard
+            card.elevation = if (hasCard && slide.cardShadow) dp(8).toFloat() else 0f
+            val cardWidth = if (hasCard) slide.cardWidth else 100
+            val cardHeight = if (hasCard) slide.cardHeight else 100
             holder.container.post {
                 val width = (holder.container.width * cardWidth / 100).coerceAtLeast(dp(160))
                 val height = (holder.container.height * cardHeight / 100).coerceAtLeast(dp(180))
@@ -298,13 +336,12 @@ class OnboardingActivity : Activity() {
             }
             if (slide.layout != "text" && slide.image.isNotBlank()) {
                 val image = ImageView(this@OnboardingActivity).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    clipToOutline = useCards && slide.layout == "mixed"
+                    clipToOutline = hasCard && slide.layout == "mixed"
                     setImageBitmap(assets.open(slide.image).use { BitmapFactory.decodeStream(it) })
                 }
                 card.addView(image, FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    if (slide.layout == "image") ViewGroup.LayoutParams.MATCH_PARENT else dp(180),
+                    if (slide.layout == "image" || slide.layout == "overlay") ViewGroup.LayoutParams.MATCH_PARENT else dp(180),
                     Gravity.TOP
                 ))
                 card.post {
@@ -315,7 +352,7 @@ class OnboardingActivity : Activity() {
                             Gravity.TOP
                         )
                     }
-                    applyImageFit(image, slide.imageFit, slide.imagePosition)
+                    applyImageFit(image, slide.imageFit, slide.imagePositionX, slide.imagePositionY)
                 }
             }
             if (slide.layout != "image") {
@@ -382,11 +419,7 @@ class OnboardingActivity : Activity() {
         }
     }
 
-    private fun applyImageFit(image: ImageView, fit: String, position: String) {
-        if (fit == "contain") {
-            image.scaleType = ImageView.ScaleType.FIT_CENTER
-            return
-        }
+    private fun applyImageFit(image: ImageView, fit: String, positionX: Int, positionY: Int) {
         if (fit == "fill") {
             image.scaleType = ImageView.ScaleType.FIT_XY
             return
@@ -396,16 +429,17 @@ class OnboardingActivity : Activity() {
             val drawable = image.drawable ?: return@post
             val width = image.width.toFloat()
             val height = image.height.toFloat()
-            val scale = maxOf(width / drawable.intrinsicWidth, height / drawable.intrinsicHeight)
+            val widthScale = width / drawable.intrinsicWidth
+            val heightScale = height / drawable.intrinsicHeight
+            val scale = if (fit == "contain") minOf(widthScale, heightScale) else maxOf(widthScale, heightScale)
+            val scaledWidth = drawable.intrinsicWidth * scale
             val scaledHeight = drawable.intrinsicHeight * scale
-            val verticalOffset = when (position) {
-                "top" -> 0f
-                "bottom" -> height - scaledHeight
-                else -> (height - scaledHeight) / 2f
-            }
             image.imageMatrix = Matrix().apply {
                 setScale(scale, scale)
-                postTranslate((width - drawable.intrinsicWidth * scale) / 2f, verticalOffset)
+                postTranslate(
+                    (width - scaledWidth) * positionX / 100f,
+                    (height - scaledHeight) * positionY / 100f
+                )
             }
         }
     }

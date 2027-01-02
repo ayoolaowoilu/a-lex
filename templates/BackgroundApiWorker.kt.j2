@@ -1,0 +1,73 @@
+package {{ package }}
+
+import android.content.Context
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+class BackgroundApiWorker(context: Context, parameters: WorkerParameters) :
+    Worker(context, parameters) {
+
+    override fun doWork(): Result {
+        val endpoint = inputData.getString(KEY_URL)?.trim().orEmpty()
+        val method = inputData.getString(KEY_METHOD)?.uppercase().orEmpty()
+        val body = inputData.getString(KEY_BODY).orEmpty()
+        if (!endpoint.startsWith("https://") || method !in setOf("GET", "POST", "PUT", "DELETE")) {
+            return Result.failure()
+        }
+        val headers = try {
+            JSONObject(inputData.getString(KEY_HEADERS) ?: "{}")
+        } catch (_: JSONException) {
+            return Result.failure()
+        }
+        var connection: HttpsURLConnection? = null
+        return try {
+            connection = URL(endpoint).openConnection() as? HttpsURLConnection
+                ?: return Result.failure()
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.requestMethod = method
+            val names = headers.keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                connection.setRequestProperty(name, headers.getString(name))
+            }
+            inputData.getString(KEY_EVENT)?.let {
+                connection.setRequestProperty("X-ALEX-Onboarding-Event", it)
+            }
+            if (body.isNotBlank()) {
+                val hasContentType = headers.keys().asSequence()
+                    .any { it.equals("Content-Type", ignoreCase = true) }
+                if (!hasContentType) {
+                    connection.setRequestProperty("Content-Type", "application/json")
+                }
+                connection.doOutput = true
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            when (connection.responseCode) {
+                in 200..299 -> Result.success()
+                in 500..599 -> Result.retry()
+                else -> Result.failure()
+            }
+        } catch (_: IOException) {
+            Result.retry()
+        } catch (_: IllegalArgumentException) {
+            Result.failure()
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    companion object {
+        const val KEY_URL = "endpoint"
+        const val KEY_METHOD = "method"
+        const val KEY_HEADERS = "headers"
+        const val KEY_BODY = "body"
+        const val KEY_EVENT = "event"
+    }
+}

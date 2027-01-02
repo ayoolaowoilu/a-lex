@@ -10,6 +10,108 @@ fn kotlin_string(value: &str) -> String {
         .replace('$', "\\$")
 }
 
+fn integration_request(settings: Option<&Value>, label: &str) -> anyhow::Result<Value> {
+    let settings = settings.unwrap_or(&Value::Null);
+    let enabled = settings
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let endpoint = settings
+        .get("endpoint")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let method = settings
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or("POST")
+        .to_ascii_uppercase();
+    let body = settings.get("body").and_then(Value::as_str).unwrap_or("");
+    if !enabled {
+        return Ok(json!({
+            "enabled": "false",
+            "url": kotlin_string(""),
+            "method": kotlin_string("POST"),
+            "headers": kotlin_string("{}"),
+            "body": kotlin_string(""),
+            "trigger": kotlin_string("both")
+        }));
+    }
+    let headers_value = settings.get("headers").unwrap_or(&Value::Null);
+    if !headers_value.is_object() {
+        anyhow::bail!("{label} headers must be a JSON object");
+    }
+    let headers = headers_value.as_object().cloned().unwrap_or_default();
+    let url = reqwest::Url::parse(endpoint)
+        .map_err(|error| anyhow::anyhow!("{label} endpoint is invalid: {error}"))?;
+    if endpoint.len() > 2048
+        || url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        anyhow::bail!("{label} endpoint must be a credential-free HTTPS URL under 2 KB");
+    }
+    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
+        anyhow::bail!("{label} method is not supported");
+    }
+    if body.len() > 4096 {
+        anyhow::bail!("{label} request body exceeds the 4 KB limit");
+    }
+    if !body.is_empty() {
+        serde_json::from_str::<Value>(body)
+            .map_err(|error| anyhow::anyhow!("{label} body must be valid JSON: {error}"))?;
+    }
+    if method == "GET" && !body.is_empty() {
+        anyhow::bail!("{label} GET requests cannot include a body");
+    }
+    for (name, value) in &headers {
+        let valid_name = !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
+        let valid_value = value
+            .as_str()
+            .is_some_and(|value| !value.contains('\r') && !value.contains('\n'));
+        if !valid_name
+            || matches!(
+                name.to_ascii_lowercase().as_str(),
+                "host"
+                    | "content-length"
+                    | "connection"
+                    | "transfer-encoding"
+                    | "x-alex-onboarding-event"
+            )
+            || !valid_value
+        {
+            anyhow::bail!("{label} contains an invalid HTTP header");
+        }
+    }
+    let headers_json = serde_json::to_string(&headers)?;
+    if headers_json.len() > 2048 {
+        anyhow::bail!("{label} headers exceed the 2 KB limit");
+    }
+    let configured_trigger = settings
+        .get("trigger")
+        .and_then(Value::as_str)
+        .unwrap_or("both");
+    if enabled && !matches!(configured_trigger, "finish" | "skip" | "both") {
+        anyhow::bail!("{label} trigger must be finish, skip, or both");
+    }
+    let trigger = if matches!(configured_trigger, "finish" | "skip" | "both") {
+        configured_trigger
+    } else {
+        "both"
+    };
+    Ok(json!({
+        "enabled": if enabled { "true" } else { "false" },
+        "url": kotlin_string(endpoint),
+        "method": kotlin_string(&method),
+        "headers": kotlin_string(&headers_json),
+        "body": kotlin_string(body),
+        "trigger": kotlin_string(trigger)
+    }))
+}
+
 #[cfg(feature = "local-build")]
 pub(crate) async fn generate_android_icons(
     source: Option<&str>,
@@ -80,6 +182,10 @@ pub(crate) async fn render_android_project(
     env.add_template(
         "OnboardingActivity.kt",
         include_str!("../templates/OnboardingActivity.kt.j2"),
+    )?;
+    env.add_template(
+        "BackgroundApiWorker.kt",
+        include_str!("../templates/BackgroundApiWorker.kt.j2"),
     )?;
     env.add_template(
         "AlexMessagingService.kt",
@@ -158,7 +264,7 @@ pub(crate) async fn render_android_project(
             let layout = slide
                 .get("layout")
                 .and_then(Value::as_str)
-                .filter(|layout| matches!(*layout, "image" | "mixed" | "text"))
+                .filter(|layout| matches!(*layout, "image" | "mixed" | "overlay" | "text"))
                 .unwrap_or("text");
             let image_fit = slide
                 .get("image_fit")
@@ -170,6 +276,20 @@ pub(crate) async fn render_android_project(
                 .and_then(Value::as_str)
                 .filter(|position| matches!(*position, "top" | "center" | "bottom"))
                 .unwrap_or("center");
+            let image_position_x = slide
+                .get("image_position_x")
+                .and_then(Value::as_i64)
+                .unwrap_or(50)
+                .clamp(0, 100);
+            let image_position_y = slide
+                .get("image_position_y")
+                .and_then(Value::as_i64)
+                .unwrap_or(match image_position {
+                    "top" => 0,
+                    "bottom" => 100,
+                    _ => 50,
+                })
+                .clamp(0, 100);
             let text_alignment = slide
                 .get("text_alignment")
                 .and_then(Value::as_str)
@@ -269,8 +389,11 @@ pub(crate) async fn render_android_project(
                 "description": kotlin_string(description),
                 "image": has_image,
                 "layout": layout,
+                "show_skip": if slide.get("show_skip").and_then(Value::as_bool).unwrap_or(true) { "true" } else { "false" },
+                "button_label": kotlin_string(slide.get("button_label").and_then(Value::as_str).filter(|value| value.len() <= 32).unwrap_or("")),
                 "image_fit": image_fit,
-                "image_position": image_position,
+                "image_position_x": image_position_x,
+                "image_position_y": image_position_y,
                 "text_alignment": text_alignment,
                 "card_color": card_color,
                 "card_radius": card_radius,
@@ -310,6 +433,8 @@ pub(crate) async fn render_android_project(
             "description": kotlin_string(site_description),
             "image_asset": "",
             "layout": "text",
+            "show_skip": "true",
+            "button_label": kotlin_string(""),
             "image_fit": "cover",
             "image_position": "center",
             "text_alignment": "center",
@@ -433,6 +558,42 @@ pub(crate) async fn render_android_project(
                 && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
         })
         .unwrap_or("#FAF9FF");
+    let integrations = config.get("integrations").unwrap_or(&Value::Null);
+    let onboarding_close =
+        integration_request(integrations.get("onboarding_close"), "Onboarding close API")?;
+    let background_settings = integrations.get("background").unwrap_or(&Value::Null);
+    let mut background_api = integration_request(Some(background_settings), "Background API")?;
+    let background_interval = background_settings
+        .get("interval_minutes")
+        .and_then(Value::as_u64)
+        .unwrap_or(60);
+    if background_settings
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && !(15..=1440).contains(&background_interval)
+    {
+        anyhow::bail!("Background API interval must be between 15 minutes and 24 hours");
+    }
+    background_api["interval_minutes"] = json!(background_interval.clamp(15, 1440));
+    background_api["wifi_only"] = json!(if background_settings
+        .get("wifi_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        "true"
+    } else {
+        "false"
+    });
+    background_api["charging"] = json!(if background_settings
+        .get("charging")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        "true"
+    } else {
+        "false"
+    });
     let slide_title = slides
         .first()
         .and_then(|slide| slide["title"].as_str())
@@ -461,6 +622,10 @@ pub(crate) async fn render_android_project(
         "site_title_kotlin": kotlin_string(site_title),
         "slide_title_kotlin": slide_title,
         "slides": slides,
+        "integrations": {
+            "onboarding_close": onboarding_close,
+            "background": background_api
+        },
         "onboarding_settings": {
             "button_x": button_x,
             "button_y": button_y,
@@ -489,6 +654,7 @@ pub(crate) async fn render_android_project(
     let splash_animation_path = "app/src/main/assets/splash.json".to_owned();
     let splash_path = format!("{package_dir}/SplashActivity.kt");
     let onboarding_path = format!("{package_dir}/OnboardingActivity.kt");
+    let worker_path = format!("{package_dir}/BackgroundApiWorker.kt");
     let messaging_path = format!("{package_dir}/AlexMessagingService.kt");
     for (template, output) in [
         ("settings.gradle.kts", "settings.gradle.kts"),
@@ -497,6 +663,7 @@ pub(crate) async fn render_android_project(
         ("MainActivity.kt", &format!("{package_dir}/MainActivity.kt")),
         ("SplashActivity.kt", &splash_path),
         ("OnboardingActivity.kt", &onboarding_path),
+        ("BackgroundApiWorker.kt", &worker_path),
         ("AlexMessagingService.kt", &messaging_path),
         ("gradle.properties", "gradle.properties"),
         ("strings.xml", &strings_path),
@@ -601,7 +768,7 @@ async fn copy_optional_asset(
 
 #[cfg(test)]
 mod tests {
-    use super::render_android_project;
+    use super::{integration_request, render_android_project};
     use serde_json::json;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -619,6 +786,9 @@ mod tests {
             "onboarding_settings": { "slide_transition": "flip" },
             "onboarding": [{
                 "title": "Welcome",
+                "image_position": "bottom",
+                "image_position_x": 120,
+                "image_position_y": -5,
                 "title_size": 60,
                 "title_x": 101,
                 "title_y": -5,
@@ -651,11 +821,19 @@ mod tests {
         .await
         .unwrap();
         assert!(generated.contains("private val slideTransition = \"flip\""));
+        assert!(generated.contains(
+            "val hasCard = useCards && slide.layout != \"image\" && slide.layout != \"overlay\""
+        ));
         let lines = generated.lines().map(str::trim).collect::<Vec<_>>();
         assert!(
             lines
                 .windows(4)
                 .any(|window| window == ["48,", "\"#232237\",", "96,", "4,"])
+        );
+        assert!(
+            lines
+                .windows(3)
+                .any(|window| window == ["\"cover\",", "100,", "0,"])
         );
         assert!(generated.contains(
             "SlideText(\"Custom \\\"text\\\" \\$value\", 96, 4, 48, \"#00AAFF\", \"right\", true)"
@@ -711,5 +889,149 @@ mod tests {
                 .contains("val showOnboarding = !showOnboardingOnce || !hasCompletedOnboarding")
         );
         tokio::fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn generated_main_activity_shows_page_loading_progress() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let project =
+            std::env::temp_dir().join(format!("alex-main-progress-{}-{stamp}", std::process::id()));
+        render_android_project(
+            &project,
+            "Sample",
+            "com.example.sample",
+            "https://example.com",
+            json!({}),
+        )
+        .await
+        .unwrap();
+        let generated = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/MainActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(generated.contains("webView.webChromeClient = object : WebChromeClient()"));
+        assert!(generated.contains("loadingProgress.progress = newProgress"));
+        assert!(generated.contains("if (newProgress >= 100) View.GONE else View.VISIBLE"));
+        assert!(generated.contains("loadingProgress.visibility = View.VISIBLE"));
+        assert!(generated.contains("contentDescription = \"Loading website\""));
+        assert!(generated.contains("dp(5)"));
+        tokio::fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn generated_project_supports_overlay_pages_and_owner_api_work() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let project = std::env::temp_dir().join(format!(
+            "alex-api-integrations-{}-{stamp}",
+            std::process::id()
+        ));
+        render_android_project(
+            &project,
+            "Sample",
+            "com.example.sample",
+            "https://example.com",
+            json!({
+                "onboarding": [{
+                    "title": "Welcome",
+                    "layout": "overlay",
+                    "image": true,
+                    "show_skip": false,
+                    "button_label": "Explore"
+                }],
+                "integrations": {
+                    "onboarding_close": {
+                        "enabled": true,
+                        "endpoint": "https://api.example.com/onboarding",
+                        "method": "POST",
+                        "headers": {"X-Client": "sample"},
+                        "body": "{\"event\":\"closed\"}",
+                        "trigger": "skip"
+                    },
+                    "background": {
+                        "enabled": true,
+                        "endpoint": "https://api.example.com/sync",
+                        "method": "GET",
+                        "headers": {},
+                        "body": "",
+                        "interval_minutes": 30,
+                        "wifi_only": true,
+                        "charging": false
+                    }
+                }
+            }),
+        )
+        .await
+        .unwrap();
+
+        let onboarding = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/OnboardingActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(onboarding.contains("\"overlay\","));
+        let onboarding_lines = onboarding.lines().map(str::trim).collect::<Vec<_>>();
+        assert!(
+            onboarding_lines
+                .windows(2)
+                .any(|lines| lines == ["false,", "\"Explore\","])
+        );
+        assert!(onboarding.contains("closeApiTrigger != event"));
+        assert!(onboarding.contains("BackgroundApiWorker.KEY_EVENT to event"));
+
+        let splash = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/SplashActivity.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(splash.contains("PeriodicWorkRequestBuilder<BackgroundApiWorker>("));
+        assert!(splash.contains("30, TimeUnit.MINUTES"));
+        assert!(splash.contains("NetworkType.UNMETERED"));
+
+        let worker = tokio::fs::read_to_string(
+            project.join("app/src/main/java/com/example/sample/BackgroundApiWorker.kt"),
+        )
+        .await
+        .unwrap();
+        assert!(worker.contains("X-ALEX-Onboarding-Event"));
+        assert!(worker.contains("instanceFollowRedirects = false"));
+
+        let gradle = tokio::fs::read_to_string(project.join("app/build.gradle.kts"))
+            .await
+            .unwrap();
+        assert!(gradle.contains("androidx.work:work-runtime-ktx:2.9.1"));
+        tokio::fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[test]
+    fn api_integrations_reject_non_https_endpoints_and_unsafe_headers() {
+        assert!(
+            integration_request(
+                Some(&json!({
+                    "enabled": true,
+                    "endpoint": "http://api.example.com/callback",
+                    "headers": {}
+                })),
+                "Test API"
+            )
+            .is_err()
+        );
+        assert!(
+            integration_request(
+                Some(&json!({
+                    "enabled": true,
+                    "endpoint": "https://api.example.com/callback",
+                    "headers": {"Content-Length": "5"}
+                })),
+                "Test API"
+            )
+            .is_err()
+        );
     }
 }

@@ -1,8 +1,14 @@
 package {{ package }}
 
 import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.content.Context
@@ -10,11 +16,13 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var loadingProgress: ProgressBar
     private val website = {{ url_kotlin }}
     private var offlineScreen = false
     private val connectivityManager by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
@@ -31,10 +39,29 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         webView = WebView(this)
+        loadingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = false
+            contentDescription = "Loading website"
+            progressTintList = ColorStateList.valueOf(Color.rgb(91, 77, 255))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(235, 233, 247))
+            visibility = View.GONE
+        }
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                loadingProgress.progress = newProgress
+                loadingProgress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                loadingProgress.progress = 0
+                loadingProgress.visibility = View.VISIBLE
+            }
+
             override fun onReceivedError(
                 view: WebView,
                 request: WebResourceRequest,
@@ -48,7 +75,17 @@ class MainActivity : Activity() {
             }
         }
         webView.addJavascriptInterface(ReloadBridge(), "Android")
-        setContentView(webView)
+        val content = FrameLayout(this)
+        content.addView(webView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        content.addView(loadingProgress, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(5),
+            Gravity.TOP
+        ))
+        setContentView(content)
         loadWebsite()
     }
 
@@ -79,6 +116,8 @@ class MainActivity : Activity() {
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     inner class ReloadBridge {
         @JavascriptInterface
