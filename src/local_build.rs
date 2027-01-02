@@ -17,6 +17,8 @@ pub(super) struct BuildMetadata {
     pub(super) url: String,
     pub(super) config_json: Value,
     pub(super) github_token: Option<String>,
+    #[serde(default)]
+    pub(super) site_defaults_warning: Option<String>,
 }
 
 pub(super) struct BuildInputs {
@@ -36,6 +38,9 @@ pub(super) async fn build(
         .await
         .context("build input extraction task failed")??;
     validate_metadata(&inputs.metadata)?;
+    if let Some(warning) = inputs.metadata.site_defaults_warning.as_deref() {
+        terminal::warning(warning);
+    }
     if platform == BuildPlatform::Ios {
         return crate::local_ios::build(app_id, &inputs, output, project_only).await;
     }
@@ -556,6 +561,31 @@ mod tests {
     }
 
     #[test]
+    fn build_input_refresh_warning_is_optional_and_preserved() {
+        let mut writer = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer
+            .start_file("build-input.json", SimpleFileOptions::default())
+            .unwrap();
+        writer
+            .write_all(
+                br#"{"name":"Sample","package":"com.example.sample","url":"https://example.com","config_json":{},"site_defaults_warning":"Website defaults could not be refreshed before the build."}"#,
+            )
+            .unwrap();
+        let parsed = parse_build_inputs(&writer.finish().unwrap().into_inner()).unwrap();
+        assert_eq!(
+            parsed.metadata.site_defaults_warning.as_deref(),
+            Some("Website defaults could not be refreshed before the build.")
+        );
+        assert_eq!(
+            parse_build_inputs(&test_inputs())
+                .unwrap()
+                .metadata
+                .site_defaults_warning,
+            None
+        );
+    }
+
+    #[test]
     fn build_metadata_rejects_invalid_application_package() {
         let inputs = parse_build_inputs(&test_inputs()).unwrap();
         assert!(validate_metadata(&inputs.metadata).is_ok());
@@ -584,6 +614,7 @@ mod tests {
                 url: "https://example.com".to_owned(),
                 config_json: serde_json::json!({}),
                 github_token: None,
+                site_defaults_warning: None,
             },
             files: HashMap::from([(
                 "google-services.json".to_owned(),

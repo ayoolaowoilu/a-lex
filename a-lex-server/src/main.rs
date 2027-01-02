@@ -152,6 +152,8 @@ struct BuildInputManifest {
     url: String,
     config_json: Value,
     github_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    site_defaults_warning: Option<String>,
 }
 
 #[tokio::main]
@@ -739,6 +741,20 @@ async fn download_build_inputs(
     if !check_verification(&state, &id).await? {
         return Err(anyhow!("verify website ownership before building locally").into());
     }
+    let website_url: String = sqlx::query_scalar("SELECT url FROM apps WHERE id=?")
+        .bind(&id)
+        .fetch_one(&state.db)
+        .await?;
+    let site_defaults_warning = match sync_site_defaults(&state, &id, &website_url).await {
+        Ok(warning) => warning,
+        Err(error) => {
+            let message = format!("{error:#}");
+            eprintln!("could not fetch website defaults for app {id} before build: {message}");
+            Some(format!(
+                "Website defaults could not be refreshed before the build: {message}"
+            ))
+        }
+    };
     let row = sqlx::query(
         "SELECT name,package,url,config_json,icon_path,github_token_enc FROM apps WHERE id=?",
     )
@@ -768,6 +784,7 @@ async fn download_build_inputs(
         url: row.try_get("url")?,
         config_json: config,
         github_token,
+        site_defaults_warning,
     };
 
     let mut files = Vec::new();
@@ -1107,6 +1124,7 @@ async fn upload_firebase(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     #[tokio::test]
     async fn health_endpoint_does_not_require_database_state() {
@@ -1171,6 +1189,7 @@ mod tests {
             url: "https://example.com".to_owned(),
             config_json: json!({"offline":{"source":"fallback"}}),
             github_token: Some("private-token".to_owned()),
+            site_defaults_warning: Some("Website defaults could not be refreshed.".to_owned()),
         };
         let archive = create_build_inputs_archive(
             &manifest,
@@ -1178,7 +1197,15 @@ mod tests {
         )
         .unwrap();
         let mut zip = ZipArchive::new(Cursor::new(archive)).unwrap();
-        assert!(zip.by_name("build-input.json").is_ok());
+        let mut manifest_json = String::new();
+        zip.by_name("build-input.json")
+            .unwrap()
+            .read_to_string(&mut manifest_json)
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&manifest_json).unwrap()["site_defaults_warning"],
+            "Website defaults could not be refreshed."
+        );
         assert!(zip.by_name("icon.png").is_ok());
         assert!(zip.by_name("local.apk").is_err());
     }

@@ -448,6 +448,7 @@ Intel macOS and Linux ARM are not currently supported.
 5. Open **Build** for the local CLI command. Each laptop generates and keeps its own APK and signing keystore.
 
 App settings are saved to your A-LEX account. APKs, generated projects, and signing keystores stay on the computer that builds them.
+Opening an app refreshes its website title, favicon, and social preview automatically. Building also refreshes these details so a newly found favicon is included in the APK when no custom icon is selected. If the website cannot be reached, the editor or build reports a warning and continues with saved settings and available images.
 
 ## Customize onboarding slides
 
@@ -462,7 +463,7 @@ Select a slide image to open its framing controls, or drag it in the preview to 
 ## Customize the splash screen
 
 1. Open your app and select **Splash**.
-2. Select **Refresh website details** to fetch the website title, favicon, and social preview image. A fetched favicon is saved and used as the app icon if you have not already chosen one. Choose another found website image, or select **Upload an image** and choose a PNG, JPG, or WebP file (up to 10 MB).
+2. Website details are refreshed automatically when you open the app; select **Refresh website details** to fetch them again. A fetched favicon is saved and used as the app icon if you have not already chosen one. Choose another found website image, or select **Upload an image** and choose a PNG, JPG, or WebP file (up to 10 MB).
 3. Turn **Use the selected image** on or off. Under **Add your branding**, independently show the website icon and name.
 4. Adjust **Time on screen**, check the live preview, and select **Save splash screen**.
 

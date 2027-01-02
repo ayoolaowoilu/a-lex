@@ -1260,6 +1260,15 @@ function showNewApp() {
 async function appPage(id) {
   if (!state.user) return requireAuthRedirect();
   try {
+    let siteDefaultsWarning = null;
+    try {
+      const result = await post(`/apps/${encodeURIComponent(id)}/site-defaults`);
+      siteDefaultsWarning = result.warning || null;
+    } catch (error) {
+      if (error.status === 401) throw error;
+      siteDefaultsWarning = `Website details could not be refreshed: ${error.message}`;
+    }
+    state.apps = null;
     const a = await api(`/apps/${encodeURIComponent(id)}`);
     const tabs = ['Overview', 'Verification', 'Icon', 'Splash', 'Onboarding', 'Integrations', 'Notifications', 'Offline', 'Build'];
     const requested = new URLSearchParams(location.search).get('tab');
@@ -1281,6 +1290,7 @@ async function appPage(id) {
           <div class="quest-bar readiness-bar" role="progressbar" aria-label="App setup progress" aria-valuemin="0" aria-valuemax="${prog.total}" aria-valuenow="${prog.doneCount}"><i id="app-head-bar" style="width:${prog.pct}%"></i></div>
         </div>
       </div>
+      ${siteDefaultsWarning ? `<div class="inline-notice" role="status"><span class="inline-notice-icon" aria-hidden="true">!</span><span>${esc(siteDefaultsWarning)}</span></div>` : ''}
       <div class="tabs" role="tablist">
         ${tabs.map(x => `<button type="button" role="tab" class="tab ${x === initial ? 'active' : ''}" data-tab="${x}">${x}</button>`).join('')}
       </div>
