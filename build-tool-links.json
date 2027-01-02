@@ -1,0 +1,7 @@
+{
+  "manifest_version": 1,
+  "jdk_metadata_url": "https://api.adoptium.net/v3/assets/latest/17/hotspot",
+  "gradle_archive_url": "https://services.gradle.org/distributions/gradle-8.9-bin.zip",
+  "gradle_sha256": "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab",
+  "android_repository_url": "https://dl.google.com/android/repository/repository2-1.xml"
+}

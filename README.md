@@ -388,6 +388,12 @@ the CLI opens the matching app settings field in the local dashboard; sign in
 if asked and press Ctrl+C in the CLI when finished. On success, the CLI prints
 the APK or IPA path in a highlighted completion message.
 
+Build download endpoints and the Gradle checksum are managed in
+[build-tool-links.json](./build-tool-links.json). The CLI fetches this file
+from the repository's `main` branch when a required tool is not already
+installed; after pushing link updates, new toolchain downloads use them while
+cached tools remain untouched.
+
 Add `--emulator` (also available as `--view`) to install and launch the APK on a
 running emulator or the first configured Android Virtual Device after the
 build. This is optional: if the Android Emulator and an AVD are not installed,

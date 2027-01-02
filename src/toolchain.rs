@@ -15,9 +15,9 @@ use std::{
 use tokio::{fs as async_fs, io::AsyncWriteExt, process::Command};
 use zip::ZipArchive;
 
-const ANDROID_REPOSITORY_XML: &str = "https://dl.google.com/android/repository/repository2-1.xml";
-const GRADLE_ARCHIVE_URL: &str = "https://services.gradle.org/distributions/gradle-8.9-bin.zip";
-const GRADLE_SHA256: &str = "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab";
+const BUILD_TOOL_LINKS_URL: &str =
+    "https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/build-tool-links.json";
+const MAX_BUILD_TOOL_LINKS_BYTES: usize = 64 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const ANDROID_PACKAGE_PATHS: [&str; 3] = [
     "platforms/android-35",
@@ -164,6 +164,16 @@ struct AdoptiumAsset {
     binary: AdoptiumBinary,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuildToolLinks {
+    manifest_version: u32,
+    jdk_metadata_url: String,
+    gradle_archive_url: String,
+    gradle_sha256: String,
+    android_repository_url: String,
+}
+
 #[derive(Deserialize)]
 struct AdoptiumBinary {
     package: DownloadPackage,
@@ -212,6 +222,7 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
     let client = Client::builder()
         .user_agent(concat!("A-LEX/", env!("CARGO_PKG_VERSION")))
         .build()?;
+    let mut build_tool_links = None;
 
     let java_home = match find_system_jdk(platform) {
         Some(java_home) => {
@@ -220,7 +231,14 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
         }
         None => {
             let java_home = install_root.join("jdk-17");
-            ensure_jdk(&client, platform, &install_root, &java_home).await?;
+            ensure_jdk(
+                &client,
+                platform,
+                &install_root,
+                &java_home,
+                &mut build_tool_links,
+            )
+            .await?;
             java_home
         }
     };
@@ -232,7 +250,14 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
             gradle
         }
         None => {
-            ensure_gradle(&client, &install_root, &gradle_home, &java_home).await?;
+            ensure_gradle(
+                &client,
+                &install_root,
+                &gradle_home,
+                &java_home,
+                &mut build_tool_links,
+            )
+            .await?;
             platform.gradle(&gradle_home)
         }
     };
@@ -246,7 +271,14 @@ pub(crate) async fn ensure() -> anyhow::Result<Toolchain> {
     let android_packages_present =
         android_sdk_packages_present(&sdk_root, &platform.apksigner(&sdk_root));
     if !android_packages_present && !sdkmanager.is_file() && !android_cli.is_file() {
-        install_command_line_tools(&client, platform, &install_root, &sdk_root).await?;
+        install_command_line_tools(
+            &client,
+            platform,
+            &install_root,
+            &sdk_root,
+            &mut build_tool_links,
+        )
+        .await?;
     }
 
     let keytool = platform.executable(&java_home, "keytool");
@@ -377,6 +409,7 @@ async fn ensure_jdk(
     platform: OperatingSystem,
     install_root: &Path,
     java_home: &Path,
+    cached_links: &mut Option<BuildToolLinks>,
 ) -> anyhow::Result<()> {
     let java = platform.executable(java_home, "java");
     if java.is_file() && platform.executable(java_home, "keytool").is_file() && java_is_17(&java) {
@@ -385,10 +418,11 @@ async fn ensure_jdk(
     }
 
     crate::terminal::info("Preparing JDK 17 (one-time download)...");
+    let links = build_tool_links(client, cached_links).await?;
     if async_fs::try_exists(java_home).await? {
         async_fs::remove_dir_all(java_home).await?;
     }
-    let metadata_url = adoptium_metadata_url(platform)?;
+    let metadata_url = adoptium_metadata_url(platform, &links.jdk_metadata_url)?;
     let response = client
         .get(metadata_url)
         .timeout(Duration::from_secs(60))
@@ -431,8 +465,8 @@ async fn ensure_jdk(
     Ok(())
 }
 
-fn adoptium_metadata_url(platform: OperatingSystem) -> anyhow::Result<Url> {
-    let mut url = Url::parse("https://api.adoptium.net/v3/assets/latest/17/hotspot")?;
+fn adoptium_metadata_url(platform: OperatingSystem, base_url: &str) -> anyhow::Result<Url> {
+    let mut url = Url::parse(base_url)?;
     url.query_pairs_mut()
         .append_pair("architecture", "x64")
         .append_pair("heap_size", "normal")
@@ -462,6 +496,7 @@ async fn ensure_gradle(
     install_root: &Path,
     gradle_home: &Path,
     java_home: &Path,
+    cached_links: &mut Option<BuildToolLinks>,
 ) -> anyhow::Result<()> {
     let gradle = OperatingSystem::current()?.gradle(gradle_home);
     if gradle.is_file() && gradle_is_usable(&gradle, java_home) {
@@ -470,6 +505,7 @@ async fn ensure_gradle(
     }
 
     crate::terminal::info("Preparing Gradle 8.9 (one-time download)...");
+    let links = build_tool_links(client, cached_links).await?;
     if async_fs::try_exists(gradle_home).await? {
         async_fs::remove_dir_all(gradle_home).await?;
     }
@@ -477,8 +513,8 @@ async fn ensure_gradle(
     let archive = temporary.join("gradle-8.9-bin.zip");
     download_verified(
         client,
-        GRADLE_ARCHIVE_URL,
-        &Checksum::Sha256(GRADLE_SHA256.to_owned()),
+        &links.gradle_archive_url,
+        &parse_sha256(&links.gradle_sha256)?,
         &archive,
     )
     .await?;
@@ -507,10 +543,12 @@ async fn install_command_line_tools(
     platform: OperatingSystem,
     install_root: &Path,
     sdk_root: &Path,
+    cached_links: &mut Option<BuildToolLinks>,
 ) -> anyhow::Result<()> {
     crate::terminal::info("Preparing Android command-line tools (one-time download)...");
+    let links = build_tool_links(client, cached_links).await?;
     let response = client
-        .get(ANDROID_REPOSITORY_XML)
+        .get(&links.android_repository_url)
         .timeout(Duration::from_secs(60))
         .send()
         .await
@@ -554,6 +592,92 @@ async fn install_command_line_tools(
         .await
         .context("could not install Android command-line tools")?;
     set_executable(&platform.sdkmanager(sdk_root))?;
+    Ok(())
+}
+
+async fn build_tool_links(
+    client: &Client,
+    cached_links: &mut Option<BuildToolLinks>,
+) -> anyhow::Result<BuildToolLinks> {
+    if let Some(links) = cached_links {
+        return Ok(links.clone());
+    }
+
+    let mut response = client
+        .get(BUILD_TOOL_LINKS_URL)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .context("could not fetch the build-tool download links from the A-LEX GitHub repository")?
+        .error_for_status()
+        .context("the A-LEX GitHub build-tool links returned an error")?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_BUILD_TOOL_LINKS_BYTES as u64)
+    {
+        anyhow::bail!("the A-LEX GitHub build-tool links exceeded the size limit");
+    }
+    if response.url().scheme() != "https"
+        || response.url().host_str() != Some("raw.githubusercontent.com")
+    {
+        anyhow::bail!("the build-tool links did not come from the A-LEX GitHub repository");
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_BUILD_TOOL_LINKS_BYTES {
+            anyhow::bail!("the A-LEX GitHub build-tool links exceeded the size limit");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let links: BuildToolLinks = serde_json::from_slice(&bytes)
+        .context("the A-LEX GitHub build-tool links were not valid JSON")?;
+    validate_build_tool_links(&links)?;
+    *cached_links = Some(links.clone());
+    Ok(links)
+}
+
+fn validate_build_tool_links(links: &BuildToolLinks) -> anyhow::Result<()> {
+    if links.manifest_version != 1 {
+        anyhow::bail!("unsupported A-LEX build-tool links version");
+    }
+    validate_adoptium_metadata_url(&links.jdk_metadata_url)?;
+    validate_https_url(&links.gradle_archive_url)?;
+    let gradle_url =
+        Url::parse(&links.gradle_archive_url).context("Gradle archive URL is invalid")?;
+    if gradle_url.username() != "" || gradle_url.password().is_some() || gradle_url.port().is_some()
+    {
+        anyhow::bail!("Gradle archive URL must not contain credentials or a custom port");
+    }
+    parse_sha256(&links.gradle_sha256)?;
+    let android_repository = Url::parse(&links.android_repository_url)
+        .context("Android SDK repository URL is invalid")?;
+    if android_repository.scheme() != "https"
+        || android_repository.host_str() != Some("dl.google.com")
+        || !android_repository
+            .path()
+            .starts_with("/android/repository/")
+        || android_repository.username() != ""
+        || android_repository.password().is_some()
+        || android_repository.port().is_some()
+    {
+        anyhow::bail!("Android SDK repository URL must point to the official Google repository");
+    }
+    Ok(())
+}
+
+fn validate_adoptium_metadata_url(value: &str) -> anyhow::Result<()> {
+    let url = Url::parse(value).context("Eclipse Adoptium metadata URL is invalid")?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("api.adoptium.net")
+        || !url.path().starts_with("/v3/assets/")
+        || url.username() != ""
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        anyhow::bail!("JDK metadata URL must point to the official Eclipse Adoptium API");
+    }
     Ok(())
 }
 
@@ -977,6 +1101,21 @@ async fn run_sdkmanager(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checked_in_build_tool_links_use_valid_official_sources() {
+        let links: BuildToolLinks =
+            serde_json::from_str(include_str!("../build-tool-links.json")).unwrap();
+        validate_build_tool_links(&links).unwrap();
+    }
+
+    #[test]
+    fn build_tool_links_reject_untrusted_download_sources() {
+        let mut links: BuildToolLinks =
+            serde_json::from_str(include_str!("../build-tool-links.json")).unwrap();
+        links.jdk_metadata_url = "https://example.com/jdk".to_owned();
+        assert!(validate_build_tool_links(&links).is_err());
+    }
 
     #[test]
     fn modern_android_sdk_package_paths_use_slashes() {
