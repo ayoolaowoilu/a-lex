@@ -35,6 +35,13 @@ irm https://raw.githubusercontent.com/ayoolaowoilu/a-lex/main/scripts/install.ps
 
 The installers download the latest published release and verify its checksum. Rust and Cargo are not needed.
 
+Installed release builds quietly check GitHub for a newer CLI no more often than
+once every three days. A successful check with no newer release also waits
+three days; network failures are ignored and retried after six hours. Updates
+are checksum-verified and installed in the background so the current command
+can finish normally. Set `ALEX_NO_UPDATE=1` to disable checks; debug builds do
+not self-update.
+
 | Platform | Supported architecture | Installer |
 | --- | --- | --- |
 | Linux | x86-64 | `install.sh` |

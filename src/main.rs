@@ -13,6 +13,7 @@ mod android_emulator;
 mod cli;
 mod cli_config;
 mod cli_remote;
+mod cli_update;
 mod local_build;
 mod local_ios;
 mod local_web;
@@ -26,6 +27,11 @@ use cli::*;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let arguments = env::args().skip(1).collect::<Vec<_>>();
+    if cli_update::is_update_agent(&arguments) {
+        cli_update::run_background_agent().await;
+        return Ok(());
+    }
+    cli_update::start_background_check();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error)

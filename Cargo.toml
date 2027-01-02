@@ -1,6 +1,6 @@
 [package]
 name = "a-lex"
-version = "0.1.0"
+version = "0.1.6"
 edition = "2024"
 default-run = "alex"
 description = "Turn websites into customizable Android apps from the command line"
@@ -23,6 +23,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "mul
 roxmltree = "0.20"
 rpassword = "7"
 rust-embed = { version = "8", features = ["include-exclude"] }
+self-replace = "1.5.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
