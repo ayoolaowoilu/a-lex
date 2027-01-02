@@ -306,7 +306,12 @@ class OnboardingActivity : Activity() {
             RecyclerView.ViewHolder(container)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val container = FrameLayout(this@OnboardingActivity)
+            val container = FrameLayout(this@OnboardingActivity).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
             val card = FrameLayout(this@OnboardingActivity)
             container.addView(card, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

@@ -821,6 +821,20 @@ mod tests {
         .await
         .unwrap();
         assert!(generated.contains("private val slideTransition = \"flip\""));
+        assert!(generated.contains("layoutParams = RecyclerView.LayoutParams("));
+        let page_layout_params = generated
+            .split_once("layoutParams = RecyclerView.LayoutParams(")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap()
+            .0;
+        assert_eq!(
+            page_layout_params
+                .matches("ViewGroup.LayoutParams.MATCH_PARENT")
+                .count(),
+            2
+        );
         assert!(generated.contains(
             "val hasCard = useCards && slide.layout != \"image\" && slide.layout != \"overlay\""
         ));
