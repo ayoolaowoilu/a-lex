@@ -9,6 +9,7 @@ use std::{
     path::{Path as FsPath, PathBuf},
 };
 
+mod android_emulator;
 mod cli;
 mod cli_config;
 mod cli_remote;
@@ -27,8 +28,13 @@ async fn main() -> anyhow::Result<()> {
     let arguments = env::args().skip(1).collect::<Vec<_>>();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(error) if error.kind() == ErrorKind::DisplayHelp => {
-            if is_root_help_invocation(&arguments) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) =>
+        {
+            if is_root_banner_invocation(&arguments) {
                 print_cli_banner();
             }
             error.print()?;
@@ -49,6 +55,7 @@ async fn main() -> anyhow::Result<()> {
         if cli.command.is_some() {
             Err(anyhow!("`--web` cannot be combined with a CLI command"))
         } else {
+            print_cli_banner();
             local_web::open_web().await
         }
     } else if let Some(command) = cli.command {
@@ -66,20 +73,32 @@ async fn main() -> anyhow::Result<()> {
     result
 }
 
-fn is_root_help_invocation(arguments: &[String]) -> bool {
-    matches!(arguments, [argument] if argument == "--help" || argument == "-h")
+fn is_root_banner_invocation(arguments: &[String]) -> bool {
+    matches!(
+        arguments,
+        [argument]
+            if matches!(argument.as_str(), "--help" | "-h" | "--version" | "-V")
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_root_help_invocation;
+    use super::is_root_banner_invocation;
 
     #[test]
     fn only_root_help_requests_show_the_logo() {
-        assert!(is_root_help_invocation(&["--help".into()]));
-        assert!(is_root_help_invocation(&["-h".into()]));
-        assert!(!is_root_help_invocation(&[]));
-        assert!(!is_root_help_invocation(&["build".into(), "--help".into()]));
-        assert!(!is_root_help_invocation(&["--web".into(), "--help".into()]));
+        assert!(is_root_banner_invocation(&["--help".into()]));
+        assert!(is_root_banner_invocation(&["-h".into()]));
+        assert!(is_root_banner_invocation(&["--version".into()]));
+        assert!(is_root_banner_invocation(&["-V".into()]));
+        assert!(!is_root_banner_invocation(&[]));
+        assert!(!is_root_banner_invocation(&[
+            "build".into(),
+            "--help".into()
+        ]));
+        assert!(!is_root_banner_invocation(&[
+            "--web".into(),
+            "--help".into()
+        ]));
     }
 }

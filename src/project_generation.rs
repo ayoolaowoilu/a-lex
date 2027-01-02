@@ -627,6 +627,7 @@ pub(crate) async fn render_android_project(
             "background": background_api
         },
         "onboarding_settings": {
+            "background_image": if onboarding_settings.get("background_image").and_then(Value::as_bool).unwrap_or(false) { "true" } else { "false" },
             "button_x": button_x,
             "button_y": button_y,
             "button_width": button_width,
@@ -729,6 +730,23 @@ pub(crate) async fn copy_customization_media_from_dir(
         "website preview image is unavailable",
     )
     .await?;
+    let onboarding_background = config
+        .pointer("/onboarding_settings/background_image")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let background_source = input_dir.join("customization/onboarding-background.png");
+    let background_destination = assets.join("onboarding-background.png");
+    if onboarding_background {
+        copy_optional_asset(
+            &background_source,
+            &background_destination,
+            true,
+            "Upload a screen background image before building",
+        )
+        .await?;
+    } else if tokio::fs::try_exists(&background_destination).await? {
+        tokio::fs::remove_file(background_destination).await?;
+    }
     for (index, slide) in config
         .get("onboarding")
         .and_then(Value::as_array)
@@ -768,6 +786,8 @@ async fn copy_optional_asset(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "local-build")]
+    use super::copy_customization_media_from_dir;
     use super::{integration_request, render_android_project};
     use serde_json::json;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -783,7 +803,7 @@ mod tests {
             std::process::id()
         ));
         let config = json!({
-            "onboarding_settings": { "slide_transition": "flip" },
+            "onboarding_settings": { "slide_transition": "flip", "background_image": true },
             "onboarding": [{
                 "title": "Welcome",
                 "image_position": "bottom",
@@ -853,6 +873,7 @@ mod tests {
             "SlideText(\"Custom \\\"text\\\" \\$value\", 96, 4, 48, \"#00AAFF\", \"right\", true)"
         ));
         assert!(generated.contains("page.rotationY = position * 24f"));
+        assert!(generated.contains("assets.open(\"onboarding-background.png\")"));
         let generated_splash = tokio::fs::read_to_string(
             project.join("app/src/main/java/com/example/sample/SplashActivity.kt"),
         )
@@ -870,6 +891,43 @@ mod tests {
                 .unwrap();
         assert!(generated_manifest.contains("android:roundIcon=\"@mipmap/ic_launcher\""));
         tokio::fs::remove_dir_all(project).await.unwrap();
+    }
+
+    #[cfg(feature = "local-build")]
+    #[tokio::test]
+    async fn includes_enabled_onboarding_screen_background_in_assets() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "alex-onboarding-background-{}-{stamp}",
+            std::process::id()
+        ));
+        let input = root.join("input");
+        let project = root.join("project");
+        let customization = input.join("customization");
+        tokio::fs::create_dir_all(&customization).await.unwrap();
+        tokio::fs::write(
+            customization.join("onboarding-background.png"),
+            b"background image",
+        )
+        .await
+        .unwrap();
+        copy_customization_media_from_dir(
+            &json!({"onboarding_settings":{"background_image":true}}),
+            &input,
+            &project,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            tokio::fs::read(project.join("app/src/main/assets/onboarding-background.png"))
+                .await
+                .unwrap(),
+            b"background image"
+        );
+        tokio::fs::remove_dir_all(root).await.unwrap();
     }
 
     #[tokio::test]

@@ -32,6 +32,7 @@ pub(super) async fn build(
     output: Option<PathBuf>,
     platform: BuildPlatform,
     project_only: bool,
+    run_on_emulator: bool,
 ) -> anyhow::Result<()> {
     validate_app_id(app_id)?;
     let inputs = tokio::task::spawn_blocking(move || parse_build_inputs(&archive))
@@ -40,6 +41,9 @@ pub(super) async fn build(
     validate_metadata(&inputs.metadata)?;
     if let Some(warning) = inputs.metadata.site_defaults_warning.as_deref() {
         terminal::warning(warning);
+    }
+    if run_on_emulator && platform != BuildPlatform::Android {
+        anyhow::bail!("--emulator is only available when building for Android");
     }
     if platform == BuildPlatform::Ios {
         return crate::local_ios::build(app_id, &inputs, output, project_only).await;
@@ -188,6 +192,33 @@ pub(super) async fn build(
     let mut source = fs::File::open(&generated).await?;
     copy(&mut source, &mut destination).await?;
     terminal::artifact_saved("APK", &output);
+    if run_on_emulator {
+        match crate::android_emulator::install_and_launch(
+            &toolchain,
+            &output,
+            &inputs.metadata.package,
+        )
+        .await
+        {
+            Ok(crate::android_emulator::EmulatorResult::Launched(serial)) => {
+                terminal::info(format!(
+                    "Installed and opened the app on Android emulator {serial}."
+                ));
+            }
+            Ok(crate::android_emulator::EmulatorResult::Unavailable) => {
+                terminal::warning(format!(
+                    "The APK was built at {}, but no Android emulator is available. Install Android Emulator and create a device in Android Studio's Device Manager, then retry with --emulator (or --view). Emulator setup is optional.",
+                    output.display()
+                ));
+            }
+            Err(error) => {
+                terminal::warning(format!(
+                    "The APK was built at {}, but emulator testing could not start: {error:#}. Emulator setup is optional; the APK is ready to install manually.",
+                    output.display()
+                ));
+            }
+        }
+    }
     terminal::info(format!(
         "Generated project and signing keystore remain on this computer under {}.",
         root.display()
@@ -293,6 +324,7 @@ fn allowed_input_path(path: &str) -> bool {
         "customization/splash.png"
             | "customization/site-logo.png"
             | "customization/site-hero.png"
+            | "customization/onboarding-background.png"
             | "customization/slide-0.png"
             | "customization/slide-1.png"
             | "customization/slide-2.png"

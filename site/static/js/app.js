@@ -418,6 +418,7 @@ const docsSections = [
         <div><span class="docs-label">Android · signed APK</span><pre><code>alex build --platform android --app-id "&lt;APP_ID&gt;"</code></pre></div>
         <div><span class="docs-label">iOS · Xcode project or IPA</span><pre><code>alex build --platform ios --app-id "&lt;APP_ID&gt;"</code></pre></div>
       </div>
+      <p>For an optional Android smoke test after building, add <code>--emulator</code> (or <code>--view</code>) to install and open the APK on an available Android emulator. If no emulator is set up, the APK still builds; install Android Emulator and create an AVD through Android Studio to use this option.</p>
       <h3>Before your first build</h3>
       <ol>
         <li>Sign in with <code>alex login</code> (or create an account with <code>alex register</code>).</li>
@@ -430,7 +431,7 @@ const docsSections = [
       <div class="docs-command-list">
         <code>alex --web</code><span>Open the local dashboard.</span>
         <code>alex docs</code><span>Open this guide without signing in.</span>
-        <code>alex build --help</code><span>See platform, output, and project-only options.</span>
+        <code>alex build --help</code><span>See platform, output, project-only, and emulator-test options.</span>
       </div>`,
   },
   {
@@ -1505,7 +1506,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           <details class="onboarding-settings-details">
             <summary><span class="settings-summary-icon">${icons.settings}</span><span><b>Screen & button settings</b><small>Colors, motion, and navigation controls</small></span></summary>
             <section class="design-settings">
-              <div class="design-group"><h3>Screen colors</h3><div class="design-settings-grid"><div class="field"><label>Primary color</label><div class="color-setting"><input name="primary_color" type="color" value="${color(design.primary_color, '#5B4DFF')}"><span>Main brand accent</span></div></div><div class="field"><label>Secondary color</label><div class="color-setting"><input name="secondary_color" type="color" value="${color(design.secondary_color, '#475569')}"><span>Supporting accent</span></div></div><div class="field"><label>Screen background</label><div class="color-setting"><input name="background" type="color" value="${color(design.background, '#FAF9FF')}"><span>Area around each slide</span></div></div></div></div>
+              <div class="design-group"><h3>Screen colors</h3><div class="design-settings-grid"><div class="field"><label>Primary color</label><div class="color-setting"><input name="primary_color" type="color" value="${color(design.primary_color, '#5B4DFF')}"><span>Main brand accent</span></div></div><div class="field"><label>Secondary color</label><div class="color-setting"><input name="secondary_color" type="color" value="${color(design.secondary_color, '#475569')}"><span>Supporting accent</span></div></div><div class="field"><label>Screen background</label><div class="color-setting"><input name="background" type="color" value="${color(design.background, '#FAF9FF')}"><span>Fallback behind each slide</span></div></div><div class="field onboarding-background-setting"><label>Screen background image</label><div class="onboarding-background-actions"><label class="slide-image-picker onboarding-background-picker"><input id="onboarding-background-upload" name="background_image_upload" type="file" accept="image/png,image/jpeg,image/webp"><span>＋</span><span><b id="onboarding-background-label">${design.background_image === true ? 'Replace background image' : 'Add a background image'}</b><small>Optional image behind all onboarding slides</small></span></label><button type="button" class="secondary" id="remove-onboarding-background" ${design.background_image === true ? '' : 'disabled'}>Remove</button></div><input type="checkbox" name="background_image" ${design.background_image === true ? 'checked' : ''} hidden></div></div></div>
               <div class="design-group"><h3>Slide transition</h3><div class="field"><label for="slide-transition">How slides switch</label><select id="slide-transition" name="slide_transition"><option value="cards" ${!design.slide_transition || design.slide_transition === 'cards' ? 'selected' : ''}>Cards</option><option value="fade" ${design.slide_transition === 'fade' ? 'selected' : ''}>Fade</option><option value="slide" ${design.slide_transition === 'slide' ? 'selected' : ''}>Slide</option><option value="zoom" ${design.slide_transition === 'zoom' ? 'selected' : ''}>Zoom</option><option value="flip" ${design.slide_transition === 'flip' ? 'selected' : ''}>Flip</option><option value="rotate" ${design.slide_transition === 'rotate' ? 'selected' : ''}>Rotate</option><option value="rise" ${design.slide_transition === 'rise' ? 'selected' : ''}>Rise</option></select><small class="splash-field-help">Pick one of seven motion styles for your published app.</small></div></div>
               <div class="design-group"><h3>Continue button</h3><div class="design-settings-grid"><div class="field"><label>Button color</label><select name="button_color_source"><option value="primary" ${!design.button_color_source || design.button_color_source === 'primary' ? 'selected' : ''}>Primary color</option><option value="secondary" ${design.button_color_source === 'secondary' ? 'selected' : ''}>Secondary color</option><option value="custom" ${design.button_color_source === 'custom' ? 'selected' : ''}>Custom color</option></select></div><div class="field custom-button-color" ${design.button_color_source === 'custom' ? '' : 'hidden'}><label>Custom button color</label><div class="color-setting"><input name="button_color" type="color" value="${color(design.button_color, '#5B4DFF')}"><span>Button fill / outline</span></div></div><div class="field"><label>Button text color</label><div class="color-setting"><input name="button_text_color" type="color" value="${color(design.button_text_color, '#FFFFFF')}"><span>Used on solid buttons</span></div></div><div class="field"><label>Button style</label><select name="button_style"><option value="filled" ${!design.button_style || design.button_style === 'filled' ? 'selected' : ''}>Solid</option><option value="outline" ${design.button_style === 'outline' ? 'selected' : ''}>Outline</option><option value="text" ${design.button_style === 'text' ? 'selected' : ''}>Text only</option></select></div><div class="field"><label>Corner radius · <span data-range-label="button_radius">${design.button_radius ?? 10}px</span></label><input name="button_radius" type="range" min="0" max="28" value="${design.button_radius ?? 10}"></div><div class="field"><label>Button width · <span data-range-label="button_width">${design.button_width || 66}%</span></label><input name="button_width" type="range" min="25" max="100" value="${design.button_width || 66}"></div><div class="field"><label>Text size · <span data-range-label="button_text_size">${design.button_text_size || 14}px</span></label><input name="button_text_size" type="range" min="10" max="24" value="${design.button_text_size || 14}"></div><div class="field"><label>Continue label</label><input name="button_label" maxlength="32" value="${esc(design.button_label || 'Continue')}"></div><div class="field"><label>Final label</label><input name="finish_label" maxlength="32" value="${esc(design.finish_label || 'Get started')}"></div></div><div class="button-position-controls"><label>Horizontal <input id="button-x" type="range" min="4" max="96" value="${design.button_x ?? 50}"></label><label>Vertical <input id="button-y" type="range" min="8" max="94" value="${design.button_y ?? (design.button_placement === 'top' ? 14 : 88)}"></label></div></div>
               <div class="design-group"><h3>Navigation</h3><label class="skip-setting"><input name="use_cards" type="checkbox" ${design.use_cards === false ? '' : 'checked'}><span><b>Show a card behind slide content</b><small>Turn this off for an edge-to-edge design. Card size and shape are set per slide.</small></span></label><label class="skip-setting"><input name="show_skip" type="checkbox" ${design.show_skip === false ? '' : 'checked'}><span><b>Show “Skip”</b><small>Let users jump straight to the website.</small></span></label><label class="skip-setting"><input name="show_once" type="checkbox" ${design.show_once === false ? '' : 'checked'}><span><b>Show onboarding only once</b><small>When off, show it every time the app opens.</small></span></label></div>
@@ -1635,6 +1636,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         <li>Run <code>alex login</code>, then choose which platform to build:</li>
       </ol>
       <div class="field"><label for="build-platform">Build target</label><select id="build-platform"><option value="android">Android APK</option><option value="ios">iOS app</option></select></div>
+      <label class="skip-setting build-emulator-option"><input type="checkbox" id="build-emulator"><span><b>Test on an Android emulator after building</b><small>Optional. A-LEX starts an available emulator, installs the APK, and opens your app. If needed, install Android Emulator and create a device in Android Studio; the APK builds without an emulator.</small></span></label>
       <div class="inline"><code class="verify-code" id="build-command">alex build --platform android --app-id ${esc(a.id)}</code><button type="button" class="secondary" id="copy-build-command" data-copy="alex build --platform android --app-id ${esc(a.id)}">Copy command</button></div>
       <p class="muted" id="build-platform-help" style="margin-top:14px">Builds a signed APK. The first build installs the required Android tools after you accept the SDK license.</p>
     </section>`;
@@ -1642,15 +1644,21 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const command = el.querySelector('#build-command');
     const copyButton = el.querySelector('#copy-build-command');
     const help = el.querySelector('#build-platform-help');
-    target.addEventListener('change', () => {
+    const emulator = el.querySelector('#build-emulator');
+    const updateBuildCommand = () => {
       const platform = target.value;
-      const value = `alex build --platform ${platform} --app-id ${a.id}`;
+      emulator.disabled = platform !== 'android';
+      const value = `alex build --platform ${platform} --app-id ${a.id}${platform === 'android' && emulator.checked ? ' --emulator' : ''}`;
       command.textContent = value;
       copyButton.dataset.copy = value;
       help.textContent = platform === 'ios'
         ? 'Generates a basic WebView Xcode project; a development-signed IPA requires macOS, Xcode, and Apple signing setup.'
-        : 'Builds a signed APK. The first build installs the required Android tools after you accept the SDK license.';
-    });
+        : emulator.checked
+          ? 'Builds a signed APK, then installs and opens it on an available Android emulator. Emulator setup is optional.'
+          : 'Builds a signed APK. The first build installs the required Android tools after you accept the SDK license.';
+    };
+    target.addEventListener('change', updateBuildCommand);
+    emulator.addEventListener('change', updateBuildCommand);
   }
 
   if (tab === 'Offline') {
@@ -1972,9 +1980,11 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   const slidesNow = () => slideList ? [...slideList.querySelectorAll('.slide-editor')] : [];
   const designForm = el.querySelector('.design-settings');
   const designField = name => designForm?.querySelector(`[name="${name}"]`);
+  const backgroundUpload = designForm?.querySelector('[name="background_image_upload"]');
+  let backgroundPreviewUrl = null;
   const designNow = () => {
     const numeric = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius'];
-    const names = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius', 'button_style', 'button_color_source', 'button_color', 'button_text_color', 'button_label', 'finish_label', 'primary_color', 'secondary_color', 'background', 'show_skip', 'show_once', 'use_cards', 'slide_transition'];
+    const names = ['button_x', 'button_y', 'button_width', 'button_text_size', 'button_radius', 'button_style', 'button_color_source', 'button_color', 'button_text_color', 'button_label', 'finish_label', 'primary_color', 'secondary_color', 'background', 'background_image', 'show_skip', 'show_once', 'use_cards', 'slide_transition'];
     return Object.fromEntries(names.map(name => {
       const field = designField(name);
       return [name, field.type === 'checkbox' ? field.checked : numeric.includes(name) ? Number(field.value) : field.value];
@@ -2032,6 +2042,27 @@ function renderAppTab(tab, a, switchTab = () => {}) {
   });
   designForm?.addEventListener('input', () => { paintPhone(); markDirty(slidesSaveBtn); });
   designForm?.addEventListener('change', () => { paintPhone(); markDirty(slidesSaveBtn); });
+  backgroundUpload?.addEventListener('change', () => {
+    const file = backgroundUpload.files[0];
+    if (!file) return;
+    if (backgroundPreviewUrl) URL.revokeObjectURL(backgroundPreviewUrl);
+    backgroundPreviewUrl = URL.createObjectURL(file);
+    designField('background_image').checked = true;
+    el.querySelector('#onboarding-background-label').textContent = 'Replace background image';
+    el.querySelector('#remove-onboarding-background').disabled = false;
+    paintPhone();
+    markDirty(slidesSaveBtn);
+  });
+  el.querySelector('#remove-onboarding-background')?.addEventListener('click', () => {
+    if (backgroundPreviewUrl) URL.revokeObjectURL(backgroundPreviewUrl);
+    backgroundPreviewUrl = null;
+    backgroundUpload.value = '';
+    designField('background_image').checked = false;
+    el.querySelector('#onboarding-background-label').textContent = 'Add a background image';
+    el.querySelector('#remove-onboarding-background').disabled = true;
+    paintPhone();
+    markDirty(slidesSaveBtn);
+  });
   el.querySelector('#button-x')?.addEventListener('input', e => { designField('button_x').value = e.target.value; paintDesign(); markDirty(slidesSaveBtn); });
   el.querySelector('#button-y')?.addEventListener('input', e => { designField('button_y').value = e.target.value; paintDesign(); markDirty(slidesSaveBtn); });
 
@@ -2274,6 +2305,15 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const hasImage = !!file || card.dataset.imageEnabled === 'true';
     const source = file ? card.dataset.previewUrl : (hasImage ? bust(`/api/apps/${id}/media/slide-${card.dataset.sourceIndex}`) : '');
     const imageFit = card.querySelector('[name=image_fit]').value;
+    const backgroundUploadFile = backgroundUpload?.files[0];
+    const backgroundImageSource = backgroundUploadFile
+      ? backgroundPreviewUrl
+      : (designField('background_image')?.checked ? bust(`/api/apps/${id}/media/onboarding-background`) : '');
+    const canvas = el.querySelector('.phone-canvas');
+    canvas.style.backgroundColor = designForm ? designField('background').value : '#FAF9FF';
+    canvas.style.backgroundImage = backgroundImageSource ? `url("${backgroundImageSource}")` : 'none';
+    canvas.style.backgroundSize = 'cover';
+    canvas.style.backgroundPosition = 'center';
     const imagePositionX = readNumber(card, 'image_position_x', 50, 0, 100);
     const imagePositionY = readNumber(card, 'image_position_y', 50, 0, 100);
     const cardColor = card.querySelector('[name=card_color]').value;
@@ -2581,13 +2621,13 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const image = event.target.closest('.phone-slide-image');
     if (image) {
       const card = slidesNow()[previewIndex];
-      const frame = phoneSlide.getBoundingClientRect();
-      const naturalWidth = image.naturalWidth || frame.width;
-      const naturalHeight = image.naturalHeight || frame.height;
+      const imageFrame = image.getBoundingClientRect();
+      const naturalWidth = image.naturalWidth || imageFrame.width;
+      const naturalHeight = image.naturalHeight || imageFrame.height;
       const fit = card.querySelector('[name=image_fit]').value;
       const scale = fit === 'contain'
-        ? Math.min(frame.width / naturalWidth, frame.height / naturalHeight)
-        : Math.max(frame.width / naturalWidth, frame.height / naturalHeight);
+        ? Math.min(imageFrame.width / naturalWidth, imageFrame.height / naturalHeight)
+        : Math.max(imageFrame.width / naturalWidth, imageFrame.height / naturalHeight);
       movingImage = {
         card,
         image,
@@ -2595,10 +2635,10 @@ function renderAppTab(tab, a, switchTab = () => {}) {
         y: event.clientY,
         startX: readNumber(card, 'image_position_x', 50, 0, 100),
         startY: readNumber(card, 'image_position_y', 50, 0, 100),
-        renderedWidth: fit === 'fill' ? frame.width : naturalWidth * scale,
-        renderedHeight: fit === 'fill' ? frame.height : naturalHeight * scale,
-        frameWidth: frame.width,
-        frameHeight: frame.height,
+        renderedWidth: fit === 'fill' ? imageFrame.width : naturalWidth * scale,
+        renderedHeight: fit === 'fill' ? imageFrame.height : naturalHeight * scale,
+        frameWidth: imageFrame.width,
+        frameHeight: imageFrame.height,
         moved: false,
         canMove: fit !== 'fill',
       };
@@ -2751,6 +2791,12 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           if (!response.ok) throw new Error('Could not preserve a slide image while reordering.');
           preservedImages.set(index, await response.blob());
         }
+      }
+      const backgroundFile = backgroundUpload?.files[0];
+      if (backgroundFile) {
+        const form = new FormData();
+        form.append('image', backgroundFile, 'onboarding-background.png');
+        await post(`/apps/${id}/media/onboarding-background`, form);
       }
       const onboarding = [];
       for (let index = 0; index < cards.length; index++) {

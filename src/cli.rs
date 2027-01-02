@@ -41,6 +41,12 @@ pub(super) enum CommandLine {
         platform: BuildPlatform,
         #[arg(long, help = "Generate the iOS Xcode project without building an IPA")]
         project_only: bool,
+        #[arg(
+            long,
+            visible_alias = "view",
+            help = "Install and open the APK on an Android emulator if available"
+        )]
+        emulator: bool,
     },
     Icon {
         #[arg(long)]

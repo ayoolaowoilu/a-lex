@@ -36,6 +36,7 @@ fn image_path(app_id: &str, image_key: &str) -> anyhow::Result<PathBuf> {
         "customization/splash.png"
         | "customization/site-logo.png"
         | "customization/site-hero.png"
+        | "customization/onboarding-background.png"
         | "customization/slide-0.png"
         | "customization/slide-1.png"
         | "customization/slide-2.png"

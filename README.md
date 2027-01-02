@@ -64,7 +64,7 @@ command for its options, for example `alex build --help`.
 | `alex upload-media --app-id ID --name NAME --src FILE` | Upload splash or onboarding artwork. |
 | `alex upload-offline-site --app-id ID --src ZIP` | Upload a zipped offline website. |
 | `alex upload-firebase --app-id ID --src FILE` | Upload `google-services.json`. |
-| `alex build --app-id ID [--platform android|ios] [--output FILE]` | Build an APK or generate/build an iOS app locally. |
+| `alex build --app-id ID [--platform android|ios] [--output FILE] [--emulator]` | Build an APK or generate/build an iOS app locally; optionally install and open the APK in an emulator. |
 
 ### 🔐 Sign in
 
@@ -160,6 +160,7 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   | `primary_color` | `#RRGGBB` | `"#5B4DFF"`. Main accent and default button color. |
   | `secondary_color` | `#RRGGBB` | `"#475569"`. Alternate button color. |
   | `background` | `#RRGGBB` | `"#FAF9FF"`. Onboarding screen background. |
+  | `background_image` | Boolean | `false`. When enabled and an image is uploaded in the dashboard, shows it behind all onboarding slides. |
   | `button_color_source` | `"primary"`, `"secondary"`, or `"custom"` | `"primary"`. Chooses which color is used for the button. |
   | `button_color` | `#RRGGBB` | `"#5B4DFF"`. Used when `button_color_source` is `"custom"`. |
   | `button_text_color` | `#RRGGBB` | `"#FFFFFF"`. Text color for a filled button. |
@@ -372,6 +373,7 @@ and offline behavior in the app's browser interface.
 ```sh
 alex build --app-id "<APP_ID>" --platform android
 alex build --app-id "<APP_ID>" --platform android --output "my-app.apk"
+alex build --app-id "<APP_ID>" --platform android --emulator
 alex build --app-id "<APP_ID>" --platform ios
 ```
 
@@ -385,6 +387,12 @@ license prompt in the terminal. When a settings validation error occurs,
 the CLI opens the matching app settings field in the local dashboard; sign in
 if asked and press Ctrl+C in the CLI when finished. On success, the CLI prints
 the APK or IPA path in a highlighted completion message.
+
+Add `--emulator` (also available as `--view`) to install and launch the APK on a
+running emulator or the first configured Android Virtual Device after the
+build. This is optional: if the Android Emulator and an AVD are not installed,
+install them through Android Studio's SDK Manager and Device Manager. The APK
+build remains successful even when no emulator is available.
 
 Click the **App readiness** meter on the dashboard or app page to open a
 checklist of completed and unfinished setup items. Use **Set up** beside an
@@ -455,7 +463,7 @@ Opening an app refreshes its website title, favicon, and social preview automati
 1. Open **Onboarding** and select a slide from **Your slides**. Add up to five slides, apply a Google clean, Figma playful, or Editorial quick style, and drag slides to reorder.
 2. Tap a heading or description in the preview to edit its wording, size, color, alignment, weight, and position. Drag a text layer directly on the preview to move it. Select the Continue button to edit its label and style.
 3. Use **Add text** to create up to eight extra text layers on a slide. Open **Slide content, image & card settings** and choose **Full-screen background + text** to place a background image behind the slide copy. Upload a background for each slide, or choose another layout; the same panel controls card styling, per-page Skip visibility, and the Continue label.
-4. Choose **Full screen** to work on a larger preview. **Screen & button settings** contains the shared colors, skip button, continue-button style, and one of seven slide transitions: Cards, Fade, Slide, Zoom, Flip, Rotate, or Rise.
+4. Under **Screen & button settings → Screen colors**, upload an optional **Screen background image** to place one shared image behind all onboarding slides. Choose **Full screen** to work on a larger preview; the same settings panel contains the shared colors, skip button, continue-button style, and one of seven slide transitions: Cards, Fade, Slide, Zoom, Flip, Rotate, or Rise.
 5. Save the design before building. The saved text positions, image framing, and styling are included in the next Android APK.
 
 Select a slide image to open its framing controls, or drag it in the preview to reframe it. Cover and contain layouts support horizontal and vertical focal positions; fill stretches the image and disables positioning. Image-only and full-screen background slides fill the screen without an extra card, even when cards are enabled for other layouts. If **Show a card behind slide content** is turned off, text positions use the full slide canvas.

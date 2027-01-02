@@ -264,6 +264,7 @@ impl RemoteCli {
         output: Option<PathBuf>,
         platform: BuildPlatform,
         project_only: bool,
+        emulator: bool,
     ) -> anyhow::Result<()> {
         validate_id(app_id)?;
         terminal::info("Downloading app configuration and assets over HTTPS...");
@@ -286,7 +287,7 @@ impl RemoteCli {
             archive.extend_from_slice(&chunk);
         }
         progress.finish();
-        match local_build::build(app_id, archive, output, platform, project_only).await {
+        match local_build::build(app_id, archive, output, platform, project_only, emulator).await {
             Ok(()) => Ok(()),
             Err(error) => open_settings_error(app_id, error).await,
         }
@@ -320,7 +321,12 @@ pub(super) async fn execute(command: CommandLine) -> anyhow::Result<()> {
             output,
             platform,
             project_only,
-        } => client.build(&app_id, output, platform, project_only).await,
+            emulator,
+        } => {
+            client
+                .build(&app_id, output, platform, project_only, emulator)
+                .await
+        }
         CommandLine::Icon { app_id, src } => {
             validate_id(&app_id)?;
             client

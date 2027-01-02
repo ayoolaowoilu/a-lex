@@ -1696,6 +1696,7 @@ button.onboarding-phone .phone-skip,button.onboarding-phone .phone-skip:hover{
 .integrations-panel{max-width:900px}
 .integration-card{margin:18px 0;padding:15px;border:1px solid #eeedf5;border-radius:14px;background:#fbfaff}
 .integration-card>.skip-setting{padding:3px 0 12px;border-bottom:1px solid #eeedf5}
+.onboarding-background-setting{grid-column:1/-1}.onboarding-background-actions{display:flex;align-items:center;gap:8px}.onboarding-background-picker{flex:1;min-width:0}.onboarding-background-actions>button{flex:none}.build-emulator-option{align-items:flex-start;margin:12px 0;padding:12px;border:1px solid #eeedf5;border-radius:11px;background:#faf9ff}
 .integration-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;padding-top:10px}
 .integration-fields>.field{min-width:0}
 .integration-fields textarea{font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}

@@ -805,6 +805,7 @@ async fn download_build_inputs(
         "customization/splash.png",
         "customization/site-logo.png",
         "customization/site-hero.png",
+        "customization/onboarding-background.png",
         "customization/slide-0.png",
         "customization/slide-1.png",
         "customization/slide-2.png",
@@ -989,6 +990,7 @@ fn customization_media_name(name: &str) -> anyhow::Result<String> {
         "splash" => Ok("splash.png".to_owned()),
         "site-logo" => Ok("site-logo.png".to_owned()),
         "site-hero" => Ok("site-hero.png".to_owned()),
+        "onboarding-background" => Ok("onboarding-background.png".to_owned()),
         _ => {
             let index = name
                 .strip_prefix("slide-")
@@ -1302,6 +1304,10 @@ mod tests {
     fn customization_image_names_are_restricted_to_known_files() {
         assert_eq!(customization_media_name("splash").unwrap(), "splash.png");
         assert_eq!(customization_media_name("slide-4").unwrap(), "slide-4.png");
+        assert_eq!(
+            customization_media_name("onboarding-background").unwrap(),
+            "onboarding-background.png"
+        );
         assert!(customization_media_name("slide-5").is_err());
         assert!(customization_media_name("../secret").is_err());
     }
