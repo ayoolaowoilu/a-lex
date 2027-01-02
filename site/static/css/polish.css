@@ -1765,3 +1765,14 @@ html[data-theme="dark"] .theme-option[aria-pressed="true"]{border-color:#857af0!
 html[data-theme="dark"] .docs-table th{color:#b6b6c7}
 html[data-theme="dark"] .docs-article-arrival{border-color:#958bff;box-shadow:0 0 0 4px #a096ff25,0 12px 32px #00000020}
 @media(prefers-reduced-motion:reduce){.docs-article{transition:none}}
+html.theme-changing,html.theme-changing body,html.theme-changing .sidebar,html.theme-changing .topbar,html.theme-changing .panel,html.theme-changing .app-card,html.theme-changing .modal,html.theme-changing .slide-editor,html.theme-changing .slide-library,html.theme-changing .onboarding-settings-details,html.theme-changing .onboarding-preview-panel,html.theme-changing .design-settings,html.theme-changing .text-inspector,html.theme-changing input,html.theme-changing textarea,html.theme-changing select,html.theme-changing button{
+  transition-property:background-color,color,border-color,box-shadow;
+  transition-duration:220ms;
+  transition-timing-function:ease;
+}
+html[data-theme="dark"] .preview-toolbar select#preview-device{border-color:#383b4b;background:#12151f;color:#ececf3}
+html[data-theme="dark"] .readiness-bar{background:#303341}
+html[data-theme="dark"] .readiness-bar:hover,html[data-theme="dark"] .readiness-bar:focus-visible{box-shadow:none}
+html[data-theme="dark"] .readiness-view{color:#b8b0ff!important}
+html[data-theme="dark"] .inspector-style-grid label,html[data-theme="dark"] .inspector-position-grid label,html[data-theme="dark"] .button-position-controls label,html[data-theme="dark"] .device-picker-label,html[data-theme="dark"] .preview-toolbar p span,html[data-theme="dark"] .splash-preview-toolbar label{color:#b5b6c6}
+@media(prefers-reduced-motion:reduce){html.theme-changing,html.theme-changing body,html.theme-changing .sidebar,html.theme-changing .topbar,html.theme-changing .panel,html.theme-changing .app-card,html.theme-changing .modal,html.theme-changing .slide-editor,html.theme-changing .slide-library,html.theme-changing .onboarding-settings-details,html.theme-changing .onboarding-preview-panel,html.theme-changing .design-settings,html.theme-changing .text-inspector,html.theme-changing input,html.theme-changing textarea,html.theme-changing select,html.theme-changing button{transition:none!important}}

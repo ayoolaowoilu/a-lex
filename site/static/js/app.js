@@ -5,13 +5,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const THEME_STORAGE_KEY = 'alex_theme';
 const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
 let themePreference = localStorage.getItem(THEME_STORAGE_KEY) || 'system';
+let themeTransitionTimer;
 function applyTheme(preference, persist = false) {
   themePreference = ['system', 'light', 'dark'].includes(preference) ? preference : 'system';
   const resolvedTheme = themePreference === 'system'
     ? (systemThemeQuery.matches ? 'dark' : 'light')
     : themePreference;
-  document.documentElement.dataset.theme = resolvedTheme;
-  document.documentElement.dataset.themePreference = themePreference;
+  const html = document.documentElement;
+  if (html.dataset.theme && html.dataset.theme !== resolvedTheme) {
+    html.classList.add('theme-changing');
+    window.clearTimeout(themeTransitionTimer);
+    themeTransitionTimer = window.setTimeout(() => html.classList.remove('theme-changing'), 240);
+  }
+  html.dataset.theme = resolvedTheme;
+  html.dataset.themePreference = themePreference;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#11121A' : '#5B4DFF');
   if (persist) localStorage.setItem(THEME_STORAGE_KEY, themePreference);
 }
@@ -523,7 +530,7 @@ alex build --platform ios --app-id "&lt;APP_ID&gt;" --output "my-app.ipa"</code>
         <p>An array of up to five slide objects; an empty array uses a welcome slide from the website metadata. In the dashboard preview, tap a heading or description to edit it, drag it to position it, or use <b>Add text</b> for up to eight extra text layers per slide. Card width and height are percentages of the slide canvas.</p>
         <div class="docs-table-wrap"><table class="docs-table"><thead><tr><th>Field</th><th>Allowed values / default</th><th>Meaning</th></tr></thead><tbody>
           <tr><td><code>title</code>, <code>description</code></td><td>Text · title defaults to <code>Welcome</code>; description defaults empty</td><td>Slide heading and supporting copy.</td></tr>
-          <tr><td><code>layout</code></td><td><code>text</code>, <code>image</code>, <code>mixed</code>, <code>overlay</code> · default text</td><td>Text only, artwork only, artwork with a split text layout, or text over full-screen artwork.</td></tr>
+          <tr><td><code>layout</code></td><td><code>text</code>, <code>image</code>, <code>mixed</code>, <code>overlay</code> · default text</td><td>Text only, artwork only, artwork with a split text layout, or a full-screen background image behind text.</td></tr>
           <tr><td><code>image</code></td><td>Boolean · default <code>false</code></td><td>Enable artwork on the slide.</td></tr>
           <tr><td><code>image_fit</code>, <code>image_position_x</code>, <code>image_position_y</code></td><td><code>cover</code>/<code>contain</code>/<code>fill</code> · default cover; horizontal and vertical focus are integers 0–100 · default 50</td><td>Artwork fit and focal position. Legacy <code>image_position</code> values are still accepted as a vertical-focus fallback.</td></tr>
           <tr><td><code>text_alignment</code></td><td><code>left</code>, <code>center</code>, <code>right</code> · default center</td><td>Align slide text.</td></tr>
@@ -1476,7 +1483,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     const design = a.config_json?.onboarding_settings || {};
     const color = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
     el.innerHTML = `<section class="panel">
-      <header class="onboarding-heading"><div><span class="splash-eyebrow">MAKE IT YOURS</span><h2>Build your welcome slides</h2><p>Switch phone models to compare the layout. Tap text to edit it, then drag it into place.</p></div><span class="design-badge">LIVE PREVIEW</span></header>
+      <header class="onboarding-heading"><div><span class="splash-eyebrow">MAKE IT YOURS</span><h2>Build your welcome slides</h2><p>Switch phone models to compare layouts. Select text, the image, or Continue to edit; drag text and images to move them.</p></div><span class="design-badge">LIVE PREVIEW</span></header>
       <div class="onboarding-workspace onboarding-editor-layout">
         <aside class="onboarding-sidebar">
           <section class="slide-library">
@@ -1497,7 +1504,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           </details>
         </aside>
         <section class="onboarding-preview-panel" id="preview-panel">
-          <div class="preview-toolbar"><p><b>Preview canvas</b><span>Tap any text to edit · drag to move</span></p><div><label class="device-picker-label" for="preview-device">Device</label><select id="preview-device" aria-label="Preview phone model"><option value="pixel">Google Pixel 6 Pro</option><option value="iphone">iPhone 14 Pro</option><option value="galaxy">Samsung Galaxy S8</option></select><button type="button" class="secondary" id="add-preview-text">＋ Add text</button><button type="button" class="secondary" id="expand-preview" aria-expanded="false">⛶ Full screen</button></div></div>
+          <div class="preview-toolbar"><p><b>Preview canvas</b><span>Select text, image, or Continue to edit · drag to move</span></p><div><label class="device-picker-label" for="preview-device">Device</label><select id="preview-device" aria-label="Preview phone model"><option value="pixel">Google Pixel 6 Pro</option><option value="iphone">iPhone 14 Pro</option><option value="galaxy">Samsung Galaxy S8</option></select><button type="button" class="secondary" id="add-preview-text">＋ Add text</button><button type="button" class="secondary" id="expand-preview" aria-expanded="false">⛶ Full screen</button></div></div>
           <div class="device-preview-stage" id="device-preview-stage">
           <div class="device device-google-pixel-6-pro device-preview-device" id="onboarding-device">
             <div class="device-frame">
@@ -1518,7 +1525,7 @@ function renderAppTab(tab, a, switchTab = () => {}) {
           </div>
           </div>
           <div class="preview-controls"><button type="button" class="secondary" id="preview-prev" aria-label="Previous slide">←</button><span id="preview-caption">Slide preview</span><button type="button" class="secondary" id="preview-forward" aria-label="Next slide">→</button></div>
-          <div class="editor-hint"><span aria-hidden="true">ⓘ</span><span><b>Quick tip</b> Select a heading or description to change its text, size, color, and alignment. Drag it to position it. Use <b>＋ Add text</b> for another text layer.</span></div>
+          <div class="editor-hint"><span aria-hidden="true">ⓘ</span><span><b>Quick tip</b> Select text, the image, or Continue to edit it. Drag text or artwork to position it. Use <b>＋ Add text</b> for another text layer.</span></div>
         </section>
       </div>
       <div class="text-inspector" id="text-inspector" hidden>
@@ -2372,6 +2379,17 @@ function renderAppTab(tab, a, switchTab = () => {}) {
     paintPhone();
   };
 
+  const refreshSlideImagePicker = card => {
+    const background = card.querySelector('[name=layout]').value === 'overlay';
+    const hasImage = card.dataset.imageEnabled === 'true' || !!card.querySelector('[name=image]').files[0];
+    card.querySelector('[data-image-picker-title]').textContent = hasImage
+      ? (background ? 'Replace background image' : 'Replace slide image')
+      : (background ? 'Add a background image' : 'Add a slide image');
+    card.querySelector('[data-image-picker-help]').textContent = background
+      ? 'Full-screen backdrop · PNG, JPG or WebP'
+      : 'Optional · PNG, JPG or WebP';
+  };
+
   slideList?.addEventListener('input', event => {
     if (event.target.name === 'card_radius') event.target.closest('.field').querySelector('[data-radius-label]').textContent = `${event.target.value}px`;
     if (event.target.name === 'card_width') event.target.closest('.field').querySelector('[data-card-width-label]').textContent = `${event.target.value}%`;
@@ -2389,7 +2407,9 @@ function renderAppTab(tab, a, switchTab = () => {}) {
       card.dataset.previewUrl = URL.createObjectURL(event.target.files[0]);
       card.dataset.imageEnabled = 'true';
       card.querySelector('[name=layout]').value = card.querySelector('[name=layout]').value === 'text' ? 'mixed' : card.querySelector('[name=layout]').value;
+      refreshSlideImagePicker(card);
     }
+    if (event.target.matches('[name=layout]')) refreshSlideImagePicker(event.target.closest('.slide-editor'));
     if (event.target.matches('[name=image_fit]')) {
       const card = event.target.closest('.slide-editor');
       const disabled = event.target.value === 'fill';
@@ -3015,6 +3035,13 @@ function slideMarkup(s = {}, i = 0) {
     bold: item?.bold === true,
   })).filter(item => item.text.trim()) : [];
   const hidden = (name, value) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
+  const backgroundImage = layout === 'overlay';
+  const imagePickerTitle = hasImage
+    ? (backgroundImage ? 'Replace background image' : 'Replace slide image')
+    : (backgroundImage ? 'Add a background image' : 'Add a slide image');
+  const imagePickerHelp = backgroundImage
+    ? 'Full-screen backdrop · PNG, JPG or WebP'
+    : 'Optional · PNG, JPG or WebP';
   return `<article class="slide-editor" draggable="true" data-source-index="${i}" data-image-enabled="${hasImage}">
     <div class="slide-top">
       <button type="button" class="slide-select" data-select-slide aria-current="false"><span class="slide-number">SLIDE ${String(i + 1).padStart(2, '0')}</span><strong data-slide-title>${esc(s.title || 'Untitled slide')}</strong><small>Tap to edit this slide</small></button>
@@ -3023,11 +3050,11 @@ function slideMarkup(s = {}, i = 0) {
     <details class="slide-options"><summary>Slide content, image & card settings</summary><div class="slide-fields">
       <div class="field"><label>Headline</label><input name="title" value="${esc(s.title || '')}" maxlength="80" placeholder="A short, welcoming headline"></div>
       <div class="field"><label>Supporting text</label><textarea name="description" rows="3" maxlength="240" placeholder="Tell people what makes your app special">${esc(s.description || '')}</textarea></div>
-      <div class="field"><label>Slide composition</label><select name="layout"><option value="mixed" ${layout === 'mixed' ? 'selected' : ''}>Image + text</option><option value="overlay" ${layout === 'overlay' ? 'selected' : ''}>Image with text overlay</option><option value="image" ${layout === 'image' ? 'selected' : ''}>Image only</option><option value="text" ${layout === 'text' ? 'selected' : ''}>Text only</option></select></div>
+      <div class="field"><label>Slide composition</label><select name="layout"><option value="mixed" ${layout === 'mixed' ? 'selected' : ''}>Image + text</option><option value="overlay" ${layout === 'overlay' ? 'selected' : ''}>Full-screen background + text</option><option value="image" ${layout === 'image' ? 'selected' : ''}>Image only</option><option value="text" ${layout === 'text' ? 'selected' : ''}>Text only</option></select></div>
       <label class="skip-setting"><input name="show_skip" type="checkbox" ${s.show_skip === false ? '' : 'checked'}><span><b>Show Skip on this page</b><small>The screen-wide Skip setting can still hide it everywhere.</small></span></label>
       <div class="field"><label>Continue label for this page</label><input name="button_label" value="${esc(s.button_label || '')}" maxlength="32" placeholder="Use the default label"></div>
       <div class="field"><label>Default text alignment</label><select name="text_alignment"><option value="left" ${textAlignment === 'left' ? 'selected' : ''}>Left aligned</option><option value="center" ${textAlignment === 'center' ? 'selected' : ''}>Centered</option><option value="right" ${textAlignment === 'right' ? 'selected' : ''}>Right aligned</option></select></div>
-      <label class="slide-image-picker"><input type="file" name="image" accept="image/png,image/jpeg,image/webp"><span>＋</span><span><b>${hasImage ? 'Replace slide image' : 'Add a slide image'}</b><small>Optional · PNG, JPG or WebP</small></span></label>
+      <label class="slide-image-picker"><input type="file" name="image" accept="image/png,image/jpeg,image/webp"><span>＋</span><span><b data-image-picker-title>${imagePickerTitle}</b><small data-image-picker-help>${imagePickerHelp}</small></span></label>
       <div class="field"><label>Image fit</label><select name="image_fit"><option value="cover" ${imageFit === 'cover' ? 'selected' : ''}>Fill frame · crop edges</option><option value="contain" ${imageFit === 'contain' ? 'selected' : ''}>Fit whole image</option><option value="fill" ${imageFit === 'fill' ? 'selected' : ''}>Stretch to frame</option></select></div>
       <div class="field image-position-control"><label>Horizontal focus · <span data-image-x-label>${imagePositionX}%</span></label><input name="image_position_x" type="range" min="0" max="100" value="${imagePositionX}" ${imageFit === 'fill' ? 'disabled' : ''}></div>
       <div class="field image-position-control"><label>Vertical focus · <span data-image-y-label>${imagePositionY}%</span></label><input name="image_position_y" type="range" min="0" max="100" value="${imagePositionY}" ${imageFit === 'fill' ? 'disabled' : ''}></div>

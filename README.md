@@ -191,10 +191,10 @@ alex upload-firebase --app-id "<APP_ID>" --src "google-services.json"
   | --- | --- | --- |
   | `title` | Text | `"Welcome"` when omitted. |
   | `description` | Text | Empty text when omitted. |
-  | `layout` | `"text"`, `"image"`, `"mixed"`, or `"overlay"` | `"text"`. `image` shows only artwork; `mixed` combines artwork and text; `overlay` places text over full-screen artwork. |
-  | `image` | Boolean | `false`. Set `true` when the slide uses an uploaded image. |
+  | `layout` | `"text"`, `"image"`, `"mixed"`, or `"overlay"` | `"text"`. `image` shows only artwork; `mixed` combines artwork and text; `overlay` places text over a full-screen background image. |
+  | `image` | Boolean | `false`. Set `true` when the slide uses an uploaded image, including a full-screen background. |
   | `image_fit` | `"cover"`, `"contain"`, or `"fill"` | `"cover"`. Crop to fill, fit the full image, or stretch it. |
-  | `image_position` | `"top"`, `"center"`, or `"bottom"` | `"center"`. Sets the image's focus position. |
+  | `image_position_x`, `image_position_y` | Integer, 0–100 | `50`. Horizontal and vertical image focus. The legacy `image_position` (`"top"`, `"center"`, `"bottom"`) remains supported as a vertical fallback. |
   | `text_alignment` | `"left"`, `"center"`, or `"right"` | `"center"`. |
   | `title_size`, `description_size` | Integer, 10–48 | `25` and `15` pixels. |
   | `title_color`, `description_color` | `#RRGGBB` | `"#232237"` and `"#77778B"`. |
@@ -453,11 +453,11 @@ App settings are saved to your A-LEX account. APKs, generated projects, and sign
 
 1. Open **Onboarding** and select a slide from **Your slides**. Add up to five slides, apply a Google clean, Figma playful, or Editorial quick style, and drag slides to reorder.
 2. Tap a heading or description in the preview to edit its wording, size, color, alignment, weight, and position. Drag a text layer directly on the preview to move it. Select the Continue button to edit its label and style.
-3. Use **Add text** to create up to eight extra text layers on a slide. Open **Slide content, image & card settings** to choose its layout, image, card color, rounded corners, shadow, card width or height, per-page Skip visibility, and a custom Continue label.
+3. Use **Add text** to create up to eight extra text layers on a slide. Open **Slide content, image & card settings** and choose **Full-screen background + text** to place a background image behind the slide copy. Upload a background for each slide, or choose another layout; the same panel controls card styling, per-page Skip visibility, and the Continue label.
 4. Choose **Full screen** to work on a larger preview. **Screen & button settings** contains the shared colors, skip button, continue-button style, and one of seven slide transitions: Cards, Fade, Slide, Zoom, Flip, Rotate, or Rise.
-5. Save the design before building. The saved text positions and styling are included in the next Android APK.
+5. Save the design before building. The saved text positions, image framing, and styling are included in the next Android APK.
 
-Select a slide image to open its framing controls, or drag it in the preview to reframe it. Cover and contain layouts support horizontal and vertical focal positions; fill stretches the image and disables positioning. Image-only and overlay slides fill the screen without an extra card, even when cards are enabled for other layouts. If **Show a card behind slide content** is turned off, text positions use the full slide canvas.
+Select a slide image to open its framing controls, or drag it in the preview to reframe it. Cover and contain layouts support horizontal and vertical focal positions; fill stretches the image and disables positioning. Image-only and full-screen background slides fill the screen without an extra card, even when cards are enabled for other layouts. If **Show a card behind slide content** is turned off, text positions use the full slide canvas.
 
 ## Customize the splash screen
 
